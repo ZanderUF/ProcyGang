@@ -1,4 +1,4 @@
-# ProcyGang — Base Requirements (Draft 0.1)
+# ProcyGang — Base Requirements (Draft 0.2)
 
 Status: draft for discussion. Items marked **[ASSUMPTION]** are guesses made to
 keep the draft moving; the open questions in section 9 list the ones that most
@@ -24,6 +24,17 @@ Projects range from short (days to weeks) to long (multi-year programs).
 *personnel/team* configurations: who is on the team, in what roles, with what
 skills and availability.
 
+**What "game" means here.** Playing is *configuring*: the player sets up
+processes, rules, and personnel organization, then lets the simulation play out
+in accelerated time and is scored on the outcome. The game feel comes from deep
+customization and rules, and from a rich visual presentation of the run, in the
+manner of management and strategy games. It does not come from reflexes or
+from making decisions under time pressure during a run.
+
+**Variance is central.** Human work is unpredictable, so durations, defects, and
+lead times are drawn from distributions, and a configuration is judged over many
+runs (Monte Carlo), not one.
+
 **[ASSUMPTION]** This is a *sandbox simulation* for testing ideas, not a tracker
 for live project work. It can be seeded from real data later, but it does not
 replace Jira, a PLM system, or a scheduling tool.
@@ -37,6 +48,8 @@ Goals
 - G2. Make team and process changes cheap to try: change a configuration, rerun,
   compare.
 - G3. Let several people build and run a scenario together in real time.
+- G5. Score outcomes, so configurations can be ranked against stated objectives.
+- G6. Report outcomes as distributions with confidence levels, not single numbers.
 - G4. Model hardware and digital work in the same project, including the
   dependencies between them.
 
@@ -52,8 +65,8 @@ Non-goals (for the base release)
 | Role | What they do |
 |---|---|
 | Scenario author | Defines projects, deliverables, process flow, and team. |
-| Player / participant | Joins a session, makes decisions during a run (staffing, priorities, gate calls). |
-| Facilitator | Starts, pauses, and steers a shared session; controls simulation speed. |
+| Player / participant | Joins a session, proposes and edits configurations, launches runs. |
+| Facilitator | Starts, pauses, and steers a shared session; controls simulation speed. Optional at the initial team size. |
 | Observer | Read-only view of a session and its results. |
 | Org admin | Manages users, groups, and access (via Okta once deployed). |
 
@@ -70,7 +83,10 @@ Non-goals (for the base release)
 | **Team configuration** | A set of people plus how they are organized (functional, cross-functional, shared across projects). |
 | **Resource** | A non-person constraint: lab, test rig, fabrication vendor, compute. |
 | **Event** | Something that perturbs a run: requirement change, part shortage, failed test, attrition. |
-| **Run** | One execution of a scenario, producing a timeline and metrics. |
+| **Rule** | A configurable policy that governs how work moves: assignment policy, work-in-progress limit, gate criteria, review requirement, escalation. |
+| **Run** | One execution of a scenario with one random seed, producing a timeline and metrics. |
+| **Batch** | Many runs of the same scenario with different seeds (Monte Carlo), producing outcome distributions. |
+| **Scorecard** | Weighted objectives that turn a run's or batch's metrics into a score. |
 | **Experiment** | A set of runs of scenario variants, compared side by side. |
 
 ## 5. Functional requirements
@@ -92,6 +108,9 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | FR-A8 | Define custom deliverable types and custom stage types. | S |
 | FR-A9 | Import and export a scenario as a file (JSON). | S |
 | FR-A10 | Version a scenario so a variant can be traced back to what it was derived from. | S |
+| FR-A11 | Configure rules per process, stage, or team: assignment policy, work-in-progress limits, gate pass criteria, required reviewers, and what happens on failure. | M |
+| FR-A12 | Define how the team is organized (functional groups, cross-functional teams, people shared across teams) and have that organization affect hand-offs and assignment. | M |
+| FR-A13 | Every tunable value is visible and editable in the UI with a sensible default, so a scenario runs before it is fully customized. | M |
 
 ### 5.2 Deliverable behavior
 
@@ -107,14 +126,18 @@ Priority: **M** = must have for the first usable release, **S** = should,
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-S1 | Run a scenario forward in simulated time with play, pause, step, and speed control. | M |
+| FR-S1 | Run a scenario forward in accelerated simulated time with play, pause, step, and speed control. | M |
 | FR-S2 | Assign work to people according to skill match, capacity, and a selectable assignment policy. | M |
 | FR-S3 | Model queues and blocking: work waits for a person, a resource, a dependency, or a gate. | M |
 | FR-S4 | Runs are reproducible: same scenario + same random seed = same result. | M |
-| FR-S5 | Inject events during a run, both scripted in the scenario and triggered live by a facilitator. | S |
-| FR-S6 | Allow player decisions during a run (reprioritize, reassign, add/remove staff, pass or fail a gate). | S |
+| FR-S5 | Events (requirement change, part shortage, attrition) occur during a run, either scripted at a set time or random with a configured probability. | S |
+| FR-S6 | Allow player decisions during a run (reprioritize, reassign, add/remove staff, pass or fail a gate). | C |
 | FR-S7 | Model multitasking and context-switching cost when a person is split across items. | S |
-| FR-S8 | Batch mode: run a scenario many times with different seeds and report the distribution of outcomes. | S |
+| FR-S8 | Monte Carlo batch: run a scenario N times with different seeds, headless, and report the distribution of every outcome metric. | M |
+| FR-S10 | Task duration, defect occurrence, and lead time are drawn from configurable distributions (at minimum: fixed, triangular/three-point, lognormal). | M |
+| FR-S11 | Per-person variability: a person's speed and error rate vary around their skill level, with the spread configurable. | M |
+| FR-S12 | A batch shows progress while running and can be cancelled. | S |
+| FR-S13 | Any single run from a batch (e.g. the worst, the median) can be opened and replayed visually. | S |
 | FR-S9 | Model several concurrent projects competing for the same people and resources. | C |
 
 ### 5.4 Visualization
@@ -127,6 +150,9 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | FR-V4 | Live metrics: elapsed time, cost, work in progress, throughput, cycle time, rework fraction, utilization. | M |
 | FR-V5 | Bottleneck highlighting: surface the stage, person, or resource with the longest queue or wait. | S |
 | FR-V6 | Scrub back through a finished run and replay it. | S |
+| FR-V8 | Distribution view for a batch: histogram and percentiles (P10/P50/P80/P90) for duration, cost, and rework. | M |
+| FR-V9 | Probability of meeting the scenario's target date and budget. | M |
+| FR-V10 | Sensitivity view: which inputs most drive the spread in outcomes. | C |
 | FR-V7 | Explain a delay: for a late item, show the chain of waits that caused it. | C |
 
 ### 5.5 Experiments and comparison
@@ -134,18 +160,29 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-E1 | Create a variant of a scenario that changes team, process, or both, keeping the project fixed. | M |
-| FR-E2 | Compare two or more runs side by side on the FR-V4 metrics. | M |
+| FR-E2 | Compare two or more runs or batches side by side on the FR-V4 metrics, overlaying their distributions. | M |
 | FR-E3 | Show what differs between two scenario variants. | S |
 | FR-E4 | Export run results (CSV/JSON) and a shareable summary report. | S |
 
-### 5.6 Real-time collaboration
+### 5.6 Scoring
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-G1 | Each scenario has a scorecard: objectives (finish date, cost, quality/escaped defects, team overload) with targets and weights. | M |
+| FR-G2 | A run or batch produces a score with its breakdown by objective, so it is clear why one configuration beat another. | M |
+| FR-G3 | Batch scores account for risk, e.g. scoring on the P80 outcome rather than the average, selectable per scorecard. | M |
+| FR-G4 | Ranked table of all variants of a scenario by score. | S |
+| FR-G5 | Scenario constraints (maximum headcount, budget cap) that a configuration must satisfy to be scored. | S |
+| FR-G6 | Challenge scenarios: a fixed project and constraints published for others to beat. | C |
+
+### 5.7 Real-time collaboration
 
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-C1 | Multiple users edit the same scenario at the same time, with changes appearing for everyone without a reload. | M |
 | FR-C2 | Presence: show who is in the session and what each person is looking at or has selected. | M |
 | FR-C3 | Concurrent edits never lose data; conflicting edits to the same field resolve predictably. | M |
-| FR-C4 | A shared run: all participants see the same simulation state at the same simulated time. | M |
+| FR-C4 | A shared run: all participants see the same simulation state at the same simulated time, and the same batch results. | M |
 | FR-C5 | Session roles (facilitator, player, observer) control who can edit and who can drive the run. | M |
 | FR-C6 | Invite others to a scenario by link, subject to workspace access. | M |
 | FR-C7 | Comments or annotations pinned to stages, people, or deliverables. | S |
@@ -153,7 +190,7 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | FR-C9 | A user who briefly disconnects rejoins and catches up automatically. | M |
 | FR-C10 | Activity history: who changed what, and when. | S |
 
-### 5.7 Identity and access
+### 5.8 Identity and access
 
 | ID | Requirement | Pri |
 |---|---|---|
@@ -170,13 +207,15 @@ Priority: **M** = must have for the first usable release, **S** = should,
 |---|---|
 | NFR-1 | Runs in current Chrome, Edge, Firefox, and Safari on desktop with no install. Tablet is usable for viewing; phone is out of scope. |
 | NFR-2 | Edits by one user appear for others within about 200 ms on a normal connection. |
-| NFR-3 | A session supports at least 10 concurrent editors **[ASSUMPTION]**; target to be confirmed. |
+| NFR-3 | A session supports at least 10 concurrent editors. Initial use is a handful of engineers, so this leaves headroom. |
 | NFR-4 | A scenario of 500 deliverables, 50 people, and 30 stages animates smoothly and simulates a multi-year project in seconds when run headless **[ASSUMPTION]** on sizes. |
 | NFR-5 | The simulation engine is deterministic and runs without the UI, so it can be unit-tested and batch-run. |
 | NFR-6 | All traffic is encrypted in transit; data is encrypted at rest; workspaces are isolated from each other. |
 | NFR-7 | Scenario edits are persisted continuously; a browser crash loses no more than a few seconds of work. |
 | NFR-8 | Keyboard-navigable, and no information is carried by color alone (WCAG 2.1 AA as the target). |
 | NFR-9 | Deployable as containers to a mainstream cloud or to an internal cluster. |
+| NFR-11 | A 1,000-run batch of the NFR-4 scenario completes in about a minute **[ASSUMPTION]**. |
+| NFR-12 | Scenario content is abstract (roles, effort, generic deliverable names). The application is not intended to hold export-controlled or customer-proprietary technical data, and says so to users. |
 | NFR-10 | Audit log of sign-ins and access changes, retained per organization policy. |
 
 ## 7. Platform: web or desktop?
@@ -207,36 +246,42 @@ an architecture decision once the open questions are answered.
 
 | Phase | Outcome | Covers |
 |---|---|---|
-| 0. Engine spike | Headless, deterministic simulation of one project with one process and one team; results as data. | FR-S1–S4, FR-D1–D3, D5, NFR-5 |
-| 1. Single-player | Author a scenario in the browser, run it, watch the three views, compare two runs. | FR-A1–A5, FR-V1–V4, FR-E1–E2, FR-I6 |
+| 0. Engine spike | Headless, seeded simulation of one project with one process and one team, with variance and Monte Carlo batches; results as data. | FR-S1–S4, S8, S10–S11, FR-D1–D3, D5, NFR-5 |
+| 1. Single-player | Author a scenario and its rules in the browser, run it, watch the views, score it, compare batches. | FR-A1–A5, A11–A13, FR-V1–V4, V8–V9, FR-E1–E2, FR-G1–G3, FR-I6 |
 | 2. Multiplayer | Shared editing, presence, shared run, session roles, reconnect. | FR-C1–C6, C9, FR-I1, I5 |
-| 3. Depth | Events, live player decisions, templates, batch runs, bottleneck highlighting, replay. | FR-S5–S8, FR-A6–A10, FR-V5–V6 |
+| 3. Depth | Events, templates, ranking, bottleneck highlighting, replay of a run from a batch. | FR-S5, S7, S12–S13, FR-A6–A10, FR-V5–V6, FR-G4–G5 |
 | 4. Enterprise | Okta SSO, group mapping, audit, hardening, deployment. | FR-I2–I4, NFR-6, NFR-9–10 |
 
 Collaboration is phase 2 rather than phase 1 only for sequencing. The data
 model and state handling in phase 1 must be designed for shared editing from
 the start, because retrofitting it is expensive.
 
-## 9. Open questions
+## 9. Decisions and open questions
 
-1. **Sandbox or live data?** Is this purely a what-if simulator, or should it
-   eventually read real project data (issue tracker, PLM, schedules) to seed
-   scenarios?
-2. **How much "game"?** Is the value in *watching* a configuration play out, or
-   in *playing* — making decisions under pressure, with scoring, objectives, or
-   competition between teams?
-3. **"Personal configurations"** — confirm this means personnel/team makeup. If
-   it also means per-user settings or individual working styles, that adds
-   requirements.
-4. **Who are the first users, and how many?** A handful of engineers testing
-   ideas, or facilitated workshops with 20+ people? This sets NFR-3.
-5. **Fidelity.** Is a simple model (effort, skills, queues, rework
-   probabilities) enough, or do specific effects need to be modelled (learning
-   curves, communication overhead, vendor variability, review quality)?
-6. **Time model.** Should a run be watched in accelerated real time, played in
-   turns (e.g. one week per turn with decisions between), or both?
-7. **Calibration.** Will there be real historical data to tune the model
-   against, or are relative comparisons enough?
-8. **Hosting and data sensitivity.** Public cloud, or inside a corporate
-   network? Any export-control or customer-data constraints on scenario content?
-9. **Multiple organizations.** One company's internal tool, or multi-tenant?
+Decided
+
+| Topic | Decision |
+|---|---|
+| Meaning of "game" | Configure-then-run with scoring; deep customization of rules and organization; rich visualization. No real-time decision pressure. |
+| Time model | Accelerated time, with Monte Carlo batches as the main way to judge a configuration. |
+| Variance | Built into the model from the start to represent human involvement. |
+| First users | A handful of engineers. |
+| Model fidelity | Simple: effort, skills, queues, rework probabilities, distributions. |
+| Data sensitivity | No explicit export-controlled information in the application. |
+| Platform | Web application (section 7). |
+
+Still open
+
+1. **"Personal configurations"** — confirm this means personnel/team makeup and
+   organization, not per-user settings.
+2. **Sandbox or live data?** Purely what-if, or eventually seeded from real
+   project data (issue tracker, PLM, schedules)?
+3. **Scoring objectives.** Which outcomes matter most by default: schedule,
+   cost, quality, team load? Are there others (e.g. time to first prototype)?
+4. **Calibration.** Will historical data be available to tune distributions, or
+   are expert three-point estimates enough?
+5. **Hosting.** Public cloud or inside a corporate network. To be determined;
+   NFR-9 keeps both possible.
+6. **Multiple organizations.** One company's internal tool, or multi-tenant?
+7. **Visual style.** Is there a reference game or tool whose look and feel is
+   the target? This drives the rendering approach more than any other choice.
