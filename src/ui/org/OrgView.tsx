@@ -2,7 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrgPreset } from '../../engine/types';
 import { structureStats, validateScenario } from '../../model';
 import type { PresetName } from '../../model';
-import { ScrollArea, formatNumber, structureLabel } from '../components';
+import {
+  ChangedFilter,
+  InputsProvider,
+  ScrollArea,
+  Switch,
+  countChangedWhere,
+  formatNumber,
+  structureLabel,
+  useInputs,
+} from '../components';
+import { usePrefs } from '../shell/prefs';
 import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { EffectsPanel, GroupPanel, PersonPanel } from './OrgPanels';
 import { MatrixChart, TreeChart } from './StructureChart';
@@ -30,6 +40,33 @@ const TITLE_TAIL: Record<OrgPreset, string> = {
   custom: 'edited by hand',
 };
 
+/** The count of changed organization inputs with "Only changed", and "Show all settings". */
+function SideSettings({
+  onlyChanged,
+  onOnlyChanged,
+  showAll,
+  onShowAll,
+}: {
+  onlyChanged: boolean;
+  onOnlyChanged: (on: boolean) => void;
+  showAll: boolean;
+  onShowAll: (on: boolean) => void;
+}) {
+  const { catalog } = useInputs();
+  const count = countChangedWhere(catalog, (def) => def.where.view === 'org');
+  return (
+    <div className="side-settings">
+      <ChangedFilter count={count} onlyChanged={onlyChanged} onOnlyChanged={onOnlyChanged} where="in the organization" />
+      <Switch
+        label="Show all settings"
+        checked={showAll}
+        onChange={onShowAll}
+        hint="Opens every “More settings” here and in Setup"
+      />
+    </div>
+  );
+}
+
 export function OrgView() {
   const scenario = useActiveScenario();
   const update = useUpdateActive();
@@ -45,6 +82,9 @@ export function OrgView() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [pending, setPending] = useState<PresetName | null>(null);
   const [announce, setAnnounce] = useState('');
+  const showAll = usePrefs((s) => s.showAllSettings) ?? false;
+  const setShowAll = usePrefs((s) => s.setShowAllSettings);
+  const [onlyChanged, setOnlyChanged] = useState(false);
 
   const stats = useMemo(() => structureStats(scenario), [scenario]);
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
@@ -139,6 +179,7 @@ export function OrgView() {
   const orgIssues = issues.filter((i) => i.level === 'error' && i.path?.startsWith('org.groups') && !i.path.includes('.parentId'));
 
   return (
+    <InputsProvider scenario={scenario} issues={issues} update={update} showAll={showAll} onlyChanged={onlyChanged}>
     <div className="org">
       <aside className="org-rail" aria-label="Structure presets and saved structures">
         <div className="org-rail-group">
@@ -260,7 +301,7 @@ export function OrgView() {
             announce ||
             (hasProjects && !isMatrix
               ? 'Drawn as a tree because a group reports to a group other than the top one. Dashed outline = two leads; a project group is a second lead.'
-              : 'Drag a person to another group, or select them and use “Move to…” on the right. Dashed outline = two leads.')
+              : 'Drag a person to another group, or select them and change “Primary group” on the right. Dashed outline = two leads.')
           )}
         </div>
         <ScrollArea className="org-chart-area" viewClassName="org-chart" viewRef={chart} label="Organization chart">
@@ -292,12 +333,12 @@ export function OrgView() {
       </section>
 
       <aside className="org-side" aria-label="Selection and structure effects">
+        <SideSettings onlyChanged={onlyChanged} onOnlyChanged={setOnlyChanged} showAll={showAll} onShowAll={setShowAll} />
         {selected?.kind === 'person' ? (
           <PersonPanel
             key={selected.id}
             scenario={scenario}
             personId={selected.id}
-            issues={issues}
             update={update}
             onRemoved={() => setSelection(null)}
           />
@@ -307,7 +348,6 @@ export function OrgView() {
             key={selected.id}
             scenario={scenario}
             groupId={selected.id}
-            issues={issues}
             update={update}
             onRemoved={() => setSelection(null)}
           />
@@ -318,8 +358,9 @@ export function OrgView() {
             <div className="field-hint">Select a person or a group in the chart to edit it here.</div>
           </div>
         ) : null}
-        <EffectsPanel effects={scenario.effects} update={update} />
+        <EffectsPanel />
       </aside>
     </div>
+    </InputsProvider>
   );
 }

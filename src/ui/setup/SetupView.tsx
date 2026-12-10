@@ -23,7 +23,11 @@ const locate = locateIssue;
 function TabChanged({ tab, onlyChanged, onOnlyChanged }: { tab: SetupTab; onlyChanged: boolean; onOnlyChanged: (on: boolean) => void }) {
   const { catalog } = useInputs();
   const count = countChangedWhere(catalog, (def) => def.where.view === 'setup' && def.where.tab === tab);
-  return <ChangedFilter count={count} onlyChanged={onlyChanged} onOnlyChanged={onOnlyChanged} where="on this tab" />;
+  return (
+    <div className={tab === 'processes' ? 'tab-changed' : 'tab-changed tab-changed-float'}>
+      <ChangedFilter count={count} onlyChanged={onlyChanged} onOnlyChanged={onOnlyChanged} where="on this tab" />
+    </div>
+  );
 }
 
 export function SetupView() {

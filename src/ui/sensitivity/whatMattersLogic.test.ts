@@ -107,7 +107,7 @@ describe('matterList', () => {
     expect(row.swing).toBeCloseTo(row.right - row.left, 9);
     expect(row.group).not.toBeNull();
     expect(row.edit).toBeNull();
-    expect(row.detail).toMatch(/^\d+ of \d+ inputs? with a clear effect$/);
+    expect(row.detail).toMatch(/^\d+ of \d+ with a clear effect$/);
     expect(items.rows[0]!.edit).not.toBeNull();
     expect(items.rows[0]!.group).toBeNull();
   });

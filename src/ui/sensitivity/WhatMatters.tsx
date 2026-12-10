@@ -75,7 +75,9 @@ function MatterTable({ caption, level, rows, scale, compact, ranked, onEdit, onS
             <th scope="col" className="wm-col-rank">
               <span className="sr-only">Rank</span>
             </th>
-          ) : null}
+          ) : (
+            <td className="wm-col-rank" />
+          )}
           <th scope="col">{head.name}</th>
           <th scope="col">{head.detail}</th>
           <th scope="col" className="wm-bar-head is-left">
@@ -99,12 +101,12 @@ function MatterTable({ caption, level, rows, scale, compact, ranked, onEdit, onS
       <tbody>
         {rows.map((row, index) => (
           <tr key={row.key}>
-            {ranked ? <td className="wm-col-rank">{index + 1}</td> : null}
+            <td className="wm-col-rank">{ranked ? index + 1 : null}</td>
             <th scope="row" className="wm-name">
               <span className="wm-label">{row.label}</span>
               {row.sub ? <span className="wm-sub">{row.sub}</span> : null}
             </th>
-            <td className="wm-detail">{row.detail}</td>
+            <td className={level === 'inputs' ? 'wm-detail' : 'wm-count'}>{row.detail}</td>
             <BarCell value={row.left} scale={scale} side="left" />
             <BarCell value={row.right} scale={scale} side="right" />
             <td className="is-num wm-swing">{points(row.swing)}</td>
@@ -453,7 +455,6 @@ export function WhatMatters({ scenario, compact = false, onLeave }: WhatMattersP
 export function WhatMattersTile({ scenario }: { scenario: Scenario }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const { entry } = useRanking(scenario);
   const titleId = useId();
   const dialogTitleId = useId();
 
@@ -471,8 +472,7 @@ export function WhatMattersTile({ scenario }: { scenario: Scenario }) {
           What matters most
         </h2>
         <button type="button" className="btn btn-small" onClick={() => setOpen(true)}>
-          {entry ? 'Open the full list' : 'Open'}
-          <span className="sr-only">: what matters most</span>
+          Open the full list<span className="sr-only">: what matters most</span>
         </button>
       </div>
       {/* While the full list is open it takes over; the same controls are not shown twice. */}

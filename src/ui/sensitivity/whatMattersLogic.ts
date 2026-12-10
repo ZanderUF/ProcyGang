@@ -153,7 +153,7 @@ function rollupRow(row: SensitivityRollup, level: SensitivityLevel): MatterRow {
     key: row.key,
     label: row.label,
     sub: row.sub,
-    detail: `${row.clearCount} of ${row.count} ${row.count === 1 ? 'input' : 'inputs'} with a clear effect`,
+    detail: `${row.clearCount} of ${row.count} with a clear effect`,
     left: -row.loss,
     right: row.gain,
     swing: row.swing,

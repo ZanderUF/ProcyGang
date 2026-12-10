@@ -41,10 +41,13 @@
   font-weight: 400;
 }
 .wm-table thead th { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); vertical-align: bottom; white-space: nowrap; }
+.wm-table thead th.is-num { font-family: var(--font-sans); }
 .wm-table tbody tr:last-child th, .wm-table tbody tr:last-child td { border-bottom: 0; }
+.wm-table td.wm-col-rank { border-bottom-color: transparent; }
 .wm-table .is-num { text-align: right; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wm-col-rank { width: 28px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
-.wm-name { min-width: 150px; }
+.wm-name { min-width: 190px; }
+.wm-count { font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: nowrap; }
 .wm-label { display: block; font-weight: 600; }
 .wm-sub { display: block; font-size: 12px; line-height: 16px; color: var(--muted); font-weight: 400; }
 .wm-detail, .wm-moved { font-size: 12px; line-height: 16px; color: var(--ink-soft); }

@@ -1,42 +1,34 @@
 import { approvalLevels, effectiveCapacity, hasTwoLeads } from '../../engine/org';
-import type { GroupKind, OrgEffects, Scenario } from '../../engine/types';
-import { MAX_COST_PER_DAY, MAX_VARIABILITY } from '../../model';
-import type { ValidationIssue } from '../../model';
-import { CheckField, NumberField, SelectField, Slider, Tag, TextField, formatNumber } from '../components';
-import { approvalChain, deleteBlocker, deleteGroup, movePerson, patchGroup, patchPerson, removePerson, setEffect, subtreeIds } from './orgEdits';
+import type { Scenario } from '../../engine/types';
+import { MAX_VARIABILITY } from '../../model';
+import { ChangedCount, Input, MoreSettings, Tag, formatNumber, isFilteredOut, tierPaths, useInputs } from '../components';
+import { approvalChain, deleteBlocker, deleteGroup, removePerson } from './orgEdits';
 import { approvalSummary, countNoun } from './orgStats';
 
 type Update = (recipe: (s: Scenario) => Scenario, coalesceKey?: string) => void;
-
-function issueAt(issues: readonly ValidationIssue[], path: string): string | undefined {
-  return issues.find((i) => i.path === path)?.message;
-}
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 export function PersonPanel({
   scenario,
   personId,
-  issues,
   update,
   onRemoved,
 }: {
   scenario: Scenario;
   personId: string;
-  issues: readonly ValidationIssue[];
   update: Update;
   onRemoved: () => void;
 }) {
   const { org, effects } = scenario;
+  const { catalog, onlyChanged } = useInputs();
   const person = org.people.find((p) => p.id === personId);
   if (!person) return null;
   const base = `org.people.${person.id}`;
-  const groupOptions = org.groups.map((g) => ({ value: g.id, label: g.parentId === null ? `${g.name} (top)` : g.name }));
-  const secondOptions = [
-    { value: '', label: 'None (one lead)' },
-    ...org.groups.filter((g) => g.id !== person.groupId && g.parentId !== null).map((g) => ({ value: g.id, label: g.name })),
-  ];
-  const skills = [...new Set([...org.people.map((p) => p.skill), ...scenario.processes.flatMap((p) => p.stages.map((s) => s.skill ?? ''))])].filter(Boolean);
+  // The catalog decides which inputs are basic; the rest go under "More settings".
+  const { basic, advanced } = tierPaths(catalog, base);
+  const all = [...basic, ...advanced];
+  const nothingShown = onlyChanged && all.every((p) => isFilteredOut(catalog.get(p), true));
   const two = hasTwoLeads(person);
   const capacity = effectiveCapacity(person, effects.switchingCost);
   const levels = approvalLevels(org, person);
@@ -45,9 +37,6 @@ export function PersonPanel({
   const stages = [
     ...new Set(scenario.processes.flatMap((p) => p.stages.filter((s) => s.skill === person.skill).map((s) => s.name))),
   ];
-  const patch = (p: Parameters<typeof patchPerson>[2], key?: string) =>
-    update((s) => patchPerson(s, person.id, p), key);
-
   const primary = org.groups.find((g) => g.id === person.groupId);
   const second = org.groups.find((g) => g.id === person.secondLeadGroupId);
 
@@ -56,36 +45,13 @@ export function PersonPanel({
       <div className="side-block">
         <h2 className="section-title">Selected person</h2>
         <div className="side-name">{person.name}</div>
+        <ChangedCount paths={all} />
+        {nothingShown ? <div className="field-hint">Every setting of {person.name} is at its default.</div> : null}
         <div className="side-grid">
-          <SelectField
-            label="Move to… (primary group)"
-            value={person.groupId}
-            options={groupOptions}
-            error={issueAt(issues, `${base}.groupId`)}
-            onChange={(groupId) => update((s) => movePerson(s, person.id, groupId))}
-          />
-          <SelectField
-            label="Second lead"
-            value={person.secondLeadGroupId ?? ''}
-            options={secondOptions}
-            error={issueAt(issues, `${base}.secondLeadGroupId`)}
-            onChange={(v) => patch({ secondLeadGroupId: v === '' ? null : v })}
-          />
+          <Input path={`${base}.skill`} required />
+          <Input path={`${base}.groupId`} />
         </div>
-        <Slider
-          label="Time on this project (allocation)"
-          min={0.05}
-          max={1}
-          step={0.05}
-          value={person.allocation}
-          format={pct}
-          onChange={(allocation) => patch({ allocation }, `alloc:${person.id}`)}
-        />
-        {issueAt(issues, `${base}.allocation`) ? (
-          <div className="field-error" role="alert">
-            {issueAt(issues, `${base}.allocation`)}
-          </div>
-        ) : null}
+        <Input path={`${base}.allocation`} width="100%" />
         <div className="side-row">
           <span>Effective capacity</span>
           <span>
@@ -101,68 +67,24 @@ export function PersonPanel({
         ) : (
           <div className="field-hint">One lead, so no switching cost: capacity equals allocation.</div>
         )}
-        {/* Less-used fields are folded away so the structure effects below stay in view. */}
-        <details className="side-details">
-          <summary>Edit details: name, skill, speed, cost</summary>
-          <div className="side-details-body">
-            <div className="side-grid">
-              <TextField label="Name" required value={person.name} onCommit={(name) => patch({ name })} />
-              <TextField
-                label="Skill"
-                required
-                value={person.skill}
-                options={skills}
-                hint="Matches the skill a stage needs"
-                onCommit={(skill) => patch({ skill: skill.trim().toLowerCase() })}
-              />
-              <NumberField
-                label="Level (speed)"
-                min={0.1}
-                max={3}
-                step={0.05}
-                unit="×"
-                value={person.level}
-                error={issueAt(issues, `${base}.level`)}
-                hint="1 = nominal, 1.25 = 25% faster"
-                onCommit={(level) => patch({ level })}
-              />
-              <NumberField
-                label="Cost per day"
-                min={0}
-                max={MAX_COST_PER_DAY}
-                step={50}
-                value={person.costPerDay}
-                error={issueAt(issues, `${base}.costPerDay`)}
-                hint="Cost units for a full day"
-                onCommit={(costPerDay) => patch({ costPerDay })}
-              />
-              <NumberField
-                label="Variability"
-                min={0}
-                max={MAX_VARIABILITY}
-                step={0.05}
-                value={person.variability}
-                error={issueAt(issues, `${base}.variability`)}
-                hint={`Spread of task durations, about 0.1 to 0.4; at most ${MAX_VARIABILITY}`}
-                onCommit={(variability) => patch({ variability })}
-              />
-              <NumberField
-                label="Error factor"
-                min={0}
-                max={5}
-                step={0.05}
-                unit="×"
-                value={person.errorFactor}
-                hint="Multiplies each stage's defect chance"
-                onCommit={(errorFactor) => patch({ errorFactor })}
-              />
-            </div>
-            <CheckField
-              label="Shared specialist (pooled across projects)"
-              checked={person.shared}
-              hint={`Each new assignment waits about ${formatNumber(effects.pooledWaitDays, 2)} d extra before it starts.`}
-              onChange={(shared) => patch({ shared })}
+        <MoreSettings paths={advanced} of={person.name}>
+          <div className="side-grid">
+            <Input path={`${base}.name`} required />
+            <Input path={`${base}.secondLeadGroupId`} />
+            <Input path={`${base}.level`} />
+            <Input path={`${base}.costPerDay`} />
+            <Input
+              path={`${base}.variability`}
+              hint={`Spread of task durations, about 0.1 to 0.4; at most ${MAX_VARIABILITY}`}
             />
+            <Input path={`${base}.errorFactor`} />
+          </div>
+          <Input
+            path={`${base}.shared`}
+            width="100%"
+            hint={`Each new assignment waits about ${formatNumber(effects.pooledWaitDays, 2)} d extra before it starts.`}
+          />
+          {onlyChanged ? null : (
             <div className="side-actions">
               <button
                 type="button"
@@ -177,8 +99,8 @@ export function PersonPanel({
                 <span>Remove {person.name}</span>
               </button>
             </div>
-          </div>
-        </details>
+          )}
+        </MoreSettings>
       </div>
 
       <div className="side-block">
@@ -226,75 +148,48 @@ export function PersonPanel({
   );
 }
 
-const KIND_OPTIONS: { value: GroupKind; label: string }[] = [
-  { value: 'function', label: 'Function (discipline)' },
-  { value: 'project', label: 'Project (second lead)' },
-  { value: 'team', label: 'Team (dedicated)' },
-  { value: 'pool', label: 'Pool (shared specialists)' },
-];
-
 export function GroupPanel({
   scenario,
   groupId,
-  issues,
   update,
   onRemoved,
 }: {
   scenario: Scenario;
   groupId: string;
-  issues: readonly ValidationIssue[];
   update: Update;
   onRemoved: () => void;
 }) {
   const { org } = scenario;
+  const { catalog } = useInputs();
   const group = org.groups.find((g) => g.id === groupId);
   if (!group) return null;
   const isRoot = group.parentId === null;
-  const below = subtreeIds(org, group.id);
-  const parentOptions = org.groups.filter((g) => !below.has(g.id)).map((g) => ({ value: g.id, label: g.name }));
+  const base = `org.groups.${group.id}`;
+  // Every input of a group is advanced; its name stays in view because it says which group this is.
+  const { advanced } = tierPaths(catalog, base, ['name']);
   const members = org.people.filter((p) => p.groupId === group.id);
   const seconds = org.people.filter((p) => p.secondLeadGroupId === group.id);
   const blocker = deleteBlocker(org, group.id);
-  const patch = (p: Parameters<typeof patchGroup>[2]) => update((s) => patchGroup(s, group.id, p));
 
   return (
     <div className="side-block">
       <h2 className="section-title">Selected group</h2>
       <div className="side-name">{group.name}</div>
-      <div className="side-grid">
-        <TextField label="Name" required value={group.name} onCommit={(name) => patch({ name })} />
-        <TextField label="Lead title" value={group.leadTitle} onCommit={(leadTitle) => patch({ leadTitle })} />
-        {isRoot ? (
-          <div className="field-hint" style={{ gridColumn: '1 / -1' }}>
-            This is the top of the organization. It has no parent and can always approve gates.
-          </div>
-        ) : (
-          <>
-            <SelectField
-              label="Reports to (parent)"
-              value={group.parentId ?? ''}
-              options={parentOptions}
-              error={issueAt(issues, `org.groups.${group.id}.parentId`)}
-              onChange={(parentId) => patch({ parentId })}
-            />
-            <SelectField
-              label="Kind"
-              value={group.kind === 'root' ? 'function' : group.kind}
-              options={KIND_OPTIONS}
-              hint={group.kind === 'project' ? 'Drawn as a row of the matrix' : undefined}
-              onChange={(kind) => patch({ kind })}
-            />
-          </>
-        )}
-      </div>
-      {isRoot ? null : (
-        <CheckField
-          label="Lead can approve gates"
-          checked={group.canApproveGates}
-          hint="If not, a gate climbs to the next group up, adding an approval level."
-          onChange={(canApproveGates) => patch({ canApproveGates })}
-        />
-      )}
+      <ChangedCount paths={advanced} />
+      <Input path={`${base}.name`} required always width="100%" />
+      {isRoot ? (
+        <div className="field-hint">
+          This is the top of the organization. It has no parent and can always approve gates.
+        </div>
+      ) : null}
+      <MoreSettings paths={advanced} of={group.name}>
+        <div className="side-grid">
+          <Input path={`${base}.leadTitle`} />
+          <Input path={`${base}.parentId`} />
+          <Input path={`${base}.kind`} hint={group.kind === 'project' ? 'Drawn as a row of the matrix' : undefined} />
+        </div>
+        <Input path={`${base}.canApproveGates`} width="100%" />
+      </MoreSettings>
       <div className="side-row">
         <span>People</span>
         <span>{members.length === 0 ? 'Nobody' : members.map((p) => p.name).join(', ')}</span>
@@ -325,92 +220,31 @@ export function GroupPanel({
   );
 }
 
-interface EffectSpec {
-  key: keyof OrgEffects;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  format: (n: number) => string;
-  hint: string;
-}
-
-const days = (n: number) => `${formatNumber(n, 2)} d`;
-
-const EFFECTS: EffectSpec[] = [
-  {
-    key: 'handoffDelayDays',
-    label: 'Hand-off delay between groups',
-    min: 0,
-    max: 5,
-    step: 0.25,
-    format: days,
-    hint: 'Average wait when work passes between people in unconnected groups; half of it through a shared second lead.',
-  },
-  {
-    key: 'handoffDefectProb',
-    label: 'Information lost in a hand-off',
-    min: 0,
-    max: 0.3,
-    step: 0.01,
-    format: pct,
-    hint: 'Added chance of a defect in the work that receives a hand-off.',
-  },
-  {
-    key: 'approvalDaysPerLevel',
-    label: 'Approval time per level',
-    min: 0,
-    max: 5,
-    step: 0.25,
-    format: days,
-    hint: 'Average days a gate takes for each level that has to sign it off.',
-  },
-  {
-    key: 'switchingCost',
-    label: 'Switching cost with two leads',
-    min: 0,
-    max: 0.5,
-    step: 0.01,
-    format: pct,
-    hint: 'Share of capacity a person loses by answering to two leads.',
-  },
-  {
-    key: 'pooledWaitDays',
-    label: 'Wait for shared specialists',
-    min: 0,
-    max: 10,
-    step: 0.25,
-    format: days,
-    hint: 'Average extra wait before a shared specialist starts each assignment.',
-  },
-  {
-    key: 'multitaskPenalty',
-    label: 'Multitasking penalty',
-    min: 0,
-    max: 0.5,
-    step: 0.01,
-    format: pct,
-    hint: 'Speed lost for each extra item a person works on at once (items per person is in Setup, Rules).',
-  },
-];
-
-export function EffectsPanel({ effects, update }: { effects: OrgEffects; update: Update }) {
+/**
+ * How strongly the structure matters: the organization effects of the input
+ * catalog and the gate time variability, basic ones first.
+ */
+export function EffectsPanel() {
+  const { catalog, onlyChanged } = useInputs();
+  const effects = tierPaths(catalog, 'org.effects');
+  const constants = tierPaths(catalog, 'constants');
+  const basic = [...effects.basic, ...constants.basic];
+  const advanced = [...effects.advanced, ...constants.advanced];
+  const all = [...basic, ...advanced];
+  const nothingShown = onlyChanged && all.every((p) => isFilteredOut(catalog.get(p), true));
   return (
     <div className="side-block side-effects">
       <h2 className="section-title">How strongly structure matters</h2>
-      {EFFECTS.map((e) => (
-        <Slider
-          key={e.key}
-          label={e.label}
-          min={e.min}
-          max={e.max}
-          step={e.step}
-          value={effects[e.key]}
-          format={e.format}
-          hint={e.hint}
-          onChange={(v) => update((s) => setEffect(s, e.key, Math.round(v * 1000) / 1000), `effect:${e.key}`)}
-        />
+      <ChangedCount paths={all} />
+      {nothingShown ? <div className="field-hint">Every effect is at its default strength.</div> : null}
+      {basic.map((p) => (
+        <Input key={p} path={p} width="100%" />
       ))}
+      <MoreSettings paths={advanced} of="the structure effects">
+        {advanced.map((p) => (
+          <Input key={p} path={p} width="100%" />
+        ))}
+      </MoreSettings>
     </div>
   );
 }
