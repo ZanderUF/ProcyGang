@@ -1,4 +1,4 @@
-# ProcyGang — Base Requirements (Draft 0.2)
+# ProcyGang — Base Requirements (Draft 0.3)
 
 Status: draft for discussion. Items marked **[ASSUMPTION]** are guesses made to
 keep the draft moving; the open questions in section 9 list the ones that most
@@ -20,9 +20,10 @@ It covers two kinds of deliverable:
 
 Projects range from short (days to weeks) to long (multi-year programs).
 
-**[ASSUMPTION]** "Personal configurations" in the original brief means
-*personnel/team* configurations: who is on the team, in what roles, with what
-skills and availability.
+"Personnel configuration" means how the engineering work is organized:
+product-based teams, a functional hierarchy, a matrix, or a hybrid, along with
+who is in it, in what roles, with what skills and availability. Comparing these
+structures on the same project is a primary use.
 
 **What "game" means here.** Playing is *configuring*: the player sets up
 processes, rules, and personnel organization, then lets the simulation play out
@@ -80,7 +81,9 @@ Non-goals (for the base release)
 | **Deliverable** | A work product. Has a type (hardware, code, report, specification, requirements, …), size, and type-specific behavior. |
 | **Process flow** | A directed graph of stages (design, review, build, test, release, …) with gates, entry/exit criteria, and rework loops. |
 | **Person** | A team member with role, skills, skill levels, capacity, and cost. |
-| **Team configuration** | A set of people plus how they are organized (functional, cross-functional, shared across projects). |
+| **Organization structure** | How people are grouped and who directs their work: product team, functional hierarchy, matrix, or hybrid. |
+| **Team configuration** | A set of people plus the organization structure they sit in. |
+| **Milestone** | A named point in a project (first prototype, design freeze, release) reached when chosen deliverables hit a chosen stage. |
 | **Resource** | A non-person constraint: lab, test rig, fabrication vendor, compute. |
 | **Event** | Something that perturbs a run: requirement change, part shortage, failed test, attrition. |
 | **Rule** | A configurable policy that governs how work moves: assignment policy, work-in-progress limit, gate criteria, review requirement, escalation. |
@@ -109,8 +112,23 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | FR-A9 | Import and export a scenario as a file (JSON). | S |
 | FR-A10 | Version a scenario so a variant can be traced back to what it was derived from. | S |
 | FR-A11 | Configure rules per process, stage, or team: assignment policy, work-in-progress limits, gate pass criteria, required reviewers, and what happens on failure. | M |
-| FR-A12 | Define how the team is organized (functional groups, cross-functional teams, people shared across teams) and have that organization affect hand-offs and assignment. | M |
+| FR-A12 | Define the organization structure as groups, reporting lines, and membership, starting from a preset: product-based team, functional hierarchy, matrix, or hybrid. | M |
+| FR-A14 | Define milestones on a project. "First prototype" exists by default on any project with a hardware deliverable. | M |
 | FR-A13 | Every tunable value is visible and editable in the UI with a sensible default, so a scenario runs before it is fully customized. | M |
+
+### 5.1a Organization structure effects
+
+The structure must change outcomes, or comparing structures is meaningless.
+The simple model uses four effects, each with a tunable strength.
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-O1 | Hand-off cost: work crossing a group boundary incurs a delay and a chance of information loss (added defect probability). Product teams have few boundaries; functional hierarchies have many. | M |
+| FR-O2 | Decision path: gate and approval time depends on how many reporting levels the decision must climb. | M |
+| FR-O3 | Split direction: a person reporting to more than one lead (matrix) divides capacity between them and pays a context-switching cost. | M |
+| FR-O4 | Specialist pooling: a functional group can share scarce specialists across projects (higher utilization, longer queues); a product team holds them dedicated (lower utilization, shorter queues). | M |
+| FR-O5 | Swap the organization structure on a scenario while keeping the same people, project, and process, to isolate its effect. | M |
+| FR-O6 | Organization view: the structure drawn as a chart, with load and queueing shown per group. | S |
 
 ### 5.2 Deliverable behavior
 
@@ -168,7 +186,8 @@ Priority: **M** = must have for the first usable release, **S** = should,
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-G1 | Each scenario has a scorecard: objectives (finish date, cost, quality/escaped defects, team overload) with targets and weights. | M |
+| FR-G1 | Each scenario has a scorecard: objectives with targets and weights. Default objectives: time to first prototype, finish date, cost, quality (escaped defects), and team overload. | M |
+| FR-G7 | Time to any milestone can be used as an objective and is reported as a distribution in batches. | M |
 | FR-G2 | A run or batch produces a score with its breakdown by objective, so it is clear why one configuration beat another. | M |
 | FR-G3 | Batch scores account for risk, e.g. scoring on the P80 outcome rather than the average, selectable per scorecard. | M |
 | FR-G4 | Ranked table of all variants of a scenario by score. | S |
@@ -239,6 +258,28 @@ If offline use or an installed app becomes important later, the same web client
 can be wrapped (Tauri or Electron) or made installable as a PWA. Keeping the
 simulation engine a UI-independent library (NFR-5) keeps that option open.
 
+## 7a. Visual style (proposed)
+
+**Recommendation: a clean, abstract 2D "flow map"**, not an isometric world
+with characters.
+
+- Stages are stations, work items are tokens that travel between them, and
+  queues pile up visibly where work waits. The reference points are the
+  legibility of a transit-map puzzle game and the at-a-glance bottleneck
+  reading of a factory-building game.
+- Hardware and digital items get distinct token shapes, so the two streams and
+  where they block each other are visible without reading labels.
+- People appear as a roster or org chart panel beside the flow, with load bars,
+  rather than as animated figures.
+- Depth comes from layered overlays (utilization, wait time, defect origin) and
+  inspectable detail on every element, which is where the "incredible amount
+  of customization" feel lives.
+
+Why this over a richer, character-based look: it stays readable at 500 work
+items, it needs no art pipeline, it renders well in a browser, and it keeps the
+effort on the model and the rules. A more illustrated skin can be layered on
+later without changing the model.
+
 ## 8. Suggested build order
 
 Technology choices are deliberately left out of this document; they belong in
@@ -247,7 +288,7 @@ an architecture decision once the open questions are answered.
 | Phase | Outcome | Covers |
 |---|---|---|
 | 0. Engine spike | Headless, seeded simulation of one project with one process and one team, with variance and Monte Carlo batches; results as data. | FR-S1–S4, S8, S10–S11, FR-D1–D3, D5, NFR-5 |
-| 1. Single-player | Author a scenario and its rules in the browser, run it, watch the views, score it, compare batches. | FR-A1–A5, A11–A13, FR-V1–V4, V8–V9, FR-E1–E2, FR-G1–G3, FR-I6 |
+| 1. Single-player | Author a scenario, its rules, and its organization structure in the browser, run it, watch the views, score it, compare batches. | FR-A1–A5, A11–A14, FR-O1–O5, FR-V1–V4, V8–V9, FR-E1–E2, FR-G1–G3, G7, FR-I6 |
 | 2. Multiplayer | Shared editing, presence, shared run, session roles, reconnect. | FR-C1–C6, C9, FR-I1, I5 |
 | 3. Depth | Events, templates, ranking, bottleneck highlighting, replay of a run from a batch. | FR-S5, S7, S12–S13, FR-A6–A10, FR-V5–V6, FR-G4–G5 |
 | 4. Enterprise | Okta SSO, group mapping, audit, hardening, deployment. | FR-I2–I4, NFR-6, NFR-9–10 |
@@ -269,19 +310,17 @@ Decided
 | Model fidelity | Simple: effort, skills, queues, rework probabilities, distributions. |
 | Data sensitivity | No explicit export-controlled information in the application. |
 | Platform | Web application (section 7). |
+| Personnel configuration | The organization of engineering work: product team, functional hierarchy, matrix, hybrid. |
+| Key scoring objective | Time to first prototype, alongside finish date, cost, quality, and team overload. |
 
 Still open
 
-1. **"Personal configurations"** — confirm this means personnel/team makeup and
-   organization, not per-user settings.
+1. **Visual style.** Accept the flow-map proposal in section 7a, or aim for
+   something more illustrated?
 2. **Sandbox or live data?** Purely what-if, or eventually seeded from real
    project data (issue tracker, PLM, schedules)?
-3. **Scoring objectives.** Which outcomes matter most by default: schedule,
-   cost, quality, team load? Are there others (e.g. time to first prototype)?
-4. **Calibration.** Will historical data be available to tune distributions, or
-   are expert three-point estimates enough?
-5. **Hosting.** Public cloud or inside a corporate network. To be determined;
+3. **Calibration.** Will historical data be available to tune distributions and
+   the organization effects, or are expert estimates enough?
+4. **Hosting.** Public cloud or inside a corporate network. To be determined;
    NFR-9 keeps both possible.
-6. **Multiple organizations.** One company's internal tool, or multi-tenant?
-7. **Visual style.** Is there a reference game or tool whose look and feel is
-   the target? This drives the rendering approach more than any other choice.
+5. **Multiple organizations.** One company's internal tool, or multi-tenant?
