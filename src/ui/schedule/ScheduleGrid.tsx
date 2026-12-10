@@ -90,7 +90,7 @@ const Rows = memo(function Rows({ rows, scale, selectedId, tabKey, onSelect, onT
                     <path d={collapsed ? 'M4 2l4 4-4 4' : 'M2 4l4 4 4-4'} />
                   </svg>
                   <span className="sv-group-name">{group.name}</span>
-                  <span className="sv-group-sub">{group.sub}</span>
+                  {group.sub !== '' ? <span className="sv-group-sub">{group.sub}</span> : null}
                 </button>
               </div>
               <div className="sv-track sv-track-group" />
@@ -122,7 +122,8 @@ const Rows = memo(function Rows({ rows, scale, selectedId, tabKey, onSelect, onT
             </div>
             <div className="sv-track">
               {row.bars.map((bar) => {
-                const width = Math.max(3, (bar.to - bar.from) * px);
+                // One pixel short, so that bars that follow each other stay apart.
+                const width = Math.max(3, (bar.to - bar.from) * px - 1);
                 const selected = bar.itemId === selectedId;
                 const cls = [
                   'sv-bar',
@@ -278,7 +279,7 @@ export function ScheduleGrid({ scrollRef, rows, rowMode, scale, markers, t, fini
   // The pill hangs to the right of the line, and to its left near the end of the track.
   const pillLeft = nowX > scale.width - 130;
   const totalWeeks = weekOf(Math.max(0, finishDay - 1e-6));
-  const contentStyle = { width: RESOURCE_WIDTH + scale.width, '--sv-now': `${nowX}px`, '--sv-week': `${px * DAYS_PER_WEEK}px`, '--sv-day': `${px}px` } as CSSProperties;
+  const contentStyle = { width: RESOURCE_WIDTH + scale.width, '--sv-res': `${RESOURCE_WIDTH}px`, '--sv-now': `${nowX}px`, '--sv-week': `${px * DAYS_PER_WEEK}px`, '--sv-day': `${px}px` } as CSSProperties;
   const days = px >= 24;
 
   return (
@@ -288,7 +289,9 @@ export function ScheduleGrid({ scrollRef, rows, rowMode, scale, markers, t, fini
         ref={scrollRef}
         role="group"
         aria-label={rowMode === 'people' ? 'Schedule: people over time' : 'Schedule: deliverables over time'}
-        onScroll={() => {
+        onScroll={(e) => {
+          // Bar labels stay in view while their bar runs off to the left (see .sv-bar-label).
+          contentRef.current?.style.setProperty('--sv-scroll', `${e.currentTarget.scrollLeft}px`);
           if (tip) setTip(null);
           onScroll();
         }}
@@ -334,6 +337,7 @@ export function ScheduleGrid({ scrollRef, rows, rowMode, scale, markers, t, fini
               <span className="sv-now sv-now-head" aria-hidden="true" />
               <span
                 className={`sv-now-pill mono${pillLeft ? ' sv-now-pill-left' : ''}`}
+                style={{ top: BLOCK_ROW + 2 }}
                 role="slider"
                 tabIndex={0}
                 aria-label="Now line"
@@ -423,7 +427,8 @@ const TextAlternative = memo(function TextAlternative({ rows, rowMode, markers }
           entry.type === 'group' ? (
             <tr key={entry.group.id}>
               <th scope="colgroup" colSpan={3}>
-                {entry.group.name}: {entry.group.sub}
+                {entry.group.name}
+                {entry.group.sub !== '' ? `: ${entry.group.sub}` : ''}
                 {entry.collapsed ? ' (rows hidden)' : ''}
               </th>
             </tr>

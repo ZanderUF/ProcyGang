@@ -38,9 +38,9 @@ export const MIN_PX_PER_DAY = 1.5;
 export const RESOURCE_WIDTH = 216;
 export const BAR_HEIGHT = 22;
 export const LANE_GAP = 4;
-export const ROW_PADDING = 8;
-export const MIN_ROW_HEIGHT = 40;
-export const GROUP_ROW_HEIGHT = 30;
+export const ROW_PADDING = 7;
+export const MIN_ROW_HEIGHT = 36;
+export const GROUP_ROW_HEIGHT = 28;
 
 // ---------------------------------------------------------------------------
 // Bars and rows
@@ -234,7 +234,6 @@ function people(scenario: Scenario, run: RunResult): ScheduleGroup[] {
     });
   }
 
-  const span = Math.max(run.finishDay, EPS);
   const groups: ScheduleGroup[] = [];
   const byGroup = new Map<string, ScheduleGroup>();
   const groupNames = new Map(scenario.org.groups.map((g) => [g.id, g.name]));
@@ -302,15 +301,8 @@ function people(scenario: Scenario, run: RunResult): ScheduleGroup[] {
   };
   unassigned('unassigned:approval', 'Approvals', approvals, 'gate', 'gates');
   unassigned('unassigned:lead-time', 'Lead time', leadTimes, 'order', 'orders');
-  if (extra.length > 0) {
-    const days = extra.reduce((sum, row) => sum + row.bars.reduce((s, bar) => s + (bar.to - bar.from), 0), 0);
-    groups.push({
-      id: 'group:@unassigned',
-      name: 'Not with a person',
-      sub: `${formatDays(days)} item-days over ${formatDays(span)}`,
-      rows: extra,
-    });
-  }
+  // The two rows say how much there is of each; the group only names them.
+  if (extra.length > 0) groups.push({ id: 'group:@unassigned', name: 'Not with a person', sub: '', rows: extra });
   return groups;
 }
 
@@ -352,7 +344,7 @@ function deliverables(scenario: Scenario, run: RunResult): ScheduleGroup[] {
     groups.push({
       id: `process:${process.id}`,
       name: process.name,
-      sub: `${rows.length} ${rows.length === 1 ? 'deliverable' : 'deliverables'} · ${percent(mean)} in work`,
+      sub: `${rows.length} ${rows.length === 1 ? 'item' : 'items'} · ${percent(mean)} in work`,
       rows,
     });
   }

@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { scenarioToMermaid, slug } from '../../model';
 import { useAppStore } from '../store';
 import type { EditorProps } from './shared';
 
@@ -16,6 +17,34 @@ export function ImportExport({ scenario }: Pick<EditorProps, 'scenario'>) {
   const [result, setResult] = useState<{ ok: false; text: string } | null>(null);
 
   const json = exportScenario(scenario.id);
+  const mermaidId = useId();
+  const mermaidBox = useRef<HTMLTextAreaElement>(null);
+  const [mermaidMsg, setMermaidMsg] = useState('');
+  const mermaid = scenarioToMermaid(scenario);
+  const mermaidFile = `${slug(scenario.name)}-flow.mmd`;
+
+  const copyMermaid = async () => {
+    try {
+      await navigator.clipboard.writeText(mermaid);
+      setMermaidMsg('Copied to the clipboard.');
+    } catch {
+      mermaidBox.current?.focus();
+      mermaidBox.current?.select();
+      setMermaidMsg('The text is selected. Press Ctrl+C (Cmd+C on a Mac) to copy it.');
+    }
+  };
+
+  const downloadMermaid = () => {
+    const url = URL.createObjectURL(new Blob([mermaid], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = mermaidFile;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setMermaidMsg(`Saved as ${mermaidFile}.`);
+  };
 
   const copy = async () => {
     exportBox.current?.focus();
@@ -61,6 +90,36 @@ export function ImportExport({ scenario }: Pick<EditorProps, 'scenario'>) {
           </button>
           <span className="io-msg" role="status">
             {copied}
+          </span>
+        </div>
+      </div>
+      <div className="card">
+        <label className="section-title" htmlFor={mermaidId}>
+          Flow of “{scenario.name}” as a Mermaid flowchart
+        </label>
+        <div className="muted">
+          A drawing of every process for use in documents and wikis that show Mermaid: one box per process, rework as
+          dotted arrows back, dependencies between deliverables as thick labelled arrows. It is for reading only and
+          cannot be imported.
+        </div>
+        <textarea
+          id={mermaidId}
+          ref={mermaidBox}
+          className="textarea io-mermaid"
+          readOnly
+          wrap="off"
+          rows={10}
+          value={mermaid}
+        />
+        <div className="row" style={{ alignItems: 'center' }}>
+          <button type="button" className="btn" onClick={() => void copyMermaid()}>
+            Copy flow as Mermaid
+          </button>
+          <button type="button" className="btn" onClick={downloadMermaid}>
+            Download .mmd
+          </button>
+          <span className="io-msg" role="status">
+            {mermaidMsg}
           </span>
         </div>
       </div>

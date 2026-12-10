@@ -6,6 +6,7 @@ import { DeliverablesEditor } from './DeliverablesEditor';
 import { ImportExport } from './ImportExport';
 import { MilestonesEditor } from './MilestonesEditor';
 import { ProcessesEditor } from './ProcessesEditor';
+import type { ProcessMode } from './ProcessesEditor';
 import { ProjectEditor } from './ProjectEditor';
 import { RulesEditor } from './RulesEditor';
 import { ScorecardEditor } from './ScorecardEditor';
@@ -51,6 +52,9 @@ export function SetupView() {
   const [tab, setTab] = useState<SetupTab>(justImported ? 'io' : 'project');
   const [processId, setProcessId] = useState<string | null>(null);
   const [stageId, setStageId] = useState<string | null>(null);
+  const [processMode, setProcessMode] = useState<ProcessMode>('form');
+  // The text editor needs the width of the Checks panel; it is folded away there until asked for.
+  const [checksInText, setChecksInText] = useState(false);
 
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
   const errors = issues.filter((i) => i.level === 'error');
@@ -134,6 +138,14 @@ export function SetupView() {
             onSelect={setProcessId}
             stageId={stageId}
             onSelectStage={setStageId}
+            mode={processMode}
+            onMode={setProcessMode}
+            checks={{
+              errors: errors.length,
+              warnings: warnings.length,
+              shown: checksInText,
+              onToggle: () => setChecksInText((on) => !on),
+            }}
           />
         ) : null}
         {tab === 'milestones' ? <MilestonesEditor {...props} /> : null}
@@ -142,7 +154,7 @@ export function SetupView() {
         {tab === 'io' ? <ImportExport scenario={scenario} /> : null}
       </section>
 
-      <aside className="setup-side" aria-label="Validation">
+      <aside className="setup-side" aria-label="Validation" hidden={tab === 'processes' && processMode === 'text' && !checksInText}>
         <h2 className="section-title">Checks</h2>
         <div role="status" aria-live="polite" className="issue-ok">
           {errors.length === 0 && warnings.length === 0 ? (

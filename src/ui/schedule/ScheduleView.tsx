@@ -31,10 +31,10 @@ const ROW_MODES: { value: RowMode; label: string }[] = [
 ];
 
 const LEGEND: { cls: string; label: string }[] = [
-  { cls: 'sv-bar-active', label: 'Being worked on' },
+  { cls: 'sv-bar-active', label: 'In work' },
   { cls: 'sv-bar-active sv-bar-rework', label: 'Rework' },
   { cls: 'sv-bar-handoff', label: 'Hand-off' },
-  { cls: 'sv-bar-waiting', label: 'Approval or lead time' },
+  { cls: 'sv-bar-waiting', label: 'Approval, lead time' },
   { cls: 'sv-bar-queued', label: 'In queue' },
   { cls: 'sv-bar-blocked', label: 'Blocked' },
 ];

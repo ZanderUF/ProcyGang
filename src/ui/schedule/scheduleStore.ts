@@ -19,7 +19,7 @@ interface ScheduleState {
 }
 
 export const useScheduleStore = create<ScheduleState>((set) => ({
-  zoom: 'quarter',
+  zoom: 'month',
   setZoom: (zoom) => set({ zoom }),
   rowMode: 'people',
   setRowMode: (rowMode) => set({ rowMode }),

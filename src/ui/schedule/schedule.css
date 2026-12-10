@@ -28,7 +28,7 @@
 }
 .sv-seg-btn:hover { background: var(--panel); }
 .sv-seg-btn[aria-pressed='true'] { background: var(--ink); color: var(--panel); }
-.sv-seg-small .sv-seg-btn { height: 26px; padding: 0 12px; font-size: 12.5px; }
+.sv-seg-small .sv-seg-btn { height: 26px; padding: 0 10px; font-size: 12.5px; }
 
 .sv-btn {
   height: 34px;
@@ -48,7 +48,7 @@
 .sv-btn-icon { width: 34px; padding: 0; }
 
 /* Rows, grouping, legend, playback */
-.sv-options { flex: none; padding: 0 16px 8px; display: flex; align-items: center; gap: 8px 18px; }
+.sv-options { flex: none; padding: 0 16px 8px; display: flex; align-items: center; gap: 8px 12px; }
 .sv-rowmode { display: flex; align-items: center; gap: 8px; }
 .sv-options-label { color: var(--muted); }
 .sv-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
@@ -62,12 +62,12 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 2px 12px;
+  gap: 2px 8px;
   font-size: 11.5px;
   line-height: 16px;
   color: var(--ink-soft);
 }
-.sv-legend li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sv-legend li { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 /* The grid */
 .sv-grid-wrap {
@@ -173,8 +173,8 @@
 .sv-group-btn:hover .sv-group-name { text-decoration: underline; }
 .sv-group-btn:focus-visible { outline-offset: -2px; }
 .sv-chevron { flex: none; color: var(--muted); }
-.sv-group-name { min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sv-group-sub { flex: none; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.sv-group-name { flex: 0 1 auto; min-width: 48px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-group-sub { flex: 0 1000 auto; min-width: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-empty { position: sticky; left: 0; width: 520px; margin: 0; padding: 20px 16px; color: var(--muted); }
 
 /* Bars. --k is the kind's colour: hardware or digital, as on the flow map. */
@@ -204,7 +204,7 @@
 /* Outlined: in transit to the person (dashed), or in approval or on lead time (solid). */
 .sv-bar-handoff { border-style: dashed; }
 /* Tinted: waiting. In a queue (plain) or blocked by a dependency (dotted edge). */
-.sv-bar-queued { background-color: var(--k-tint); border-color: var(--k-tint); }
+.sv-bar-queued { background-color: var(--k-tint); border-color: color-mix(in srgb, var(--k) 28%, var(--k-tint)); }
 .sv-bar-blocked { background-color: var(--k-tint); border-style: dotted; border-color: color-mix(in srgb, var(--k) 70%, transparent); }
 /* Hatched: a rework pass. */
 .sv-bar-rework { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--k) 22%, transparent) 4px 7px); }
@@ -213,7 +213,13 @@
 .sv-bar:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; z-index: 1; }
 .sv-bar-selected { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3.5px var(--select); z-index: 1; }
 .sv-bar-dim { opacity: 0.38; }
-.sv-bar-label { position: sticky; left: calc(var(--sv-res) + 8px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The label follows the left edge of the view while its bar runs off it (--sv-scroll is set on scroll). */
+.sv-bar-label {
+  min-width: 0;
+  margin-left: clamp(0px, calc(var(--sv-scroll, 0px) - var(--sv-x)), max(0px, calc(var(--sv-w) - 48px)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sv-bar-active.sv-bar-rework .sv-bar-label { text-shadow: 0 0 3px var(--k), 0 0 3px var(--k); }
 /* Thin line along the bottom: how much of the bar lies before the now line. */
 .sv-bar-progress {
@@ -226,7 +232,7 @@
   pointer-events: none;
 }
 .sv-bar-active .sv-bar-progress { background: color-mix(in srgb, var(--ink) 62%, transparent); }
-.sv-bar-key { position: static; flex: none; width: 22px; height: 12px; padding: 0; border-radius: 4px; }
+.sv-bar-key { position: static; flex: none; width: 18px; height: 12px; padding: 0; border-radius: 4px; }
 .sv-bar-key:hover { filter: none; }
 
 /* Vertical lines: milestones, target, finish, now */
@@ -240,11 +246,10 @@
 .sv-mark-label-target { color: var(--alert); }
 .sv-mark-label-finish { color: var(--hw-text); }
 .sv-now { position: absolute; top: 0; bottom: 0; left: var(--sv-now); width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
-.sv-now-head { top: 4px; z-index: 2; }
+.sv-now-head { z-index: 2; }
 .sv-now-grip { position: absolute; top: 0; bottom: 0; left: calc(var(--sv-now) - 4px); width: 9px; cursor: ew-resize; pointer-events: auto; touch-action: none; }
 .sv-now-pill {
   position: absolute;
-  top: 2px;
   left: var(--sv-now);
   z-index: 3;
   height: 18px;
