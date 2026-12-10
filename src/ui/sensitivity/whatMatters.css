@@ -1,0 +1,111 @@
+/* What matters most. Colours, fonts and radius come from ../theme.css only. */
+.wm { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.wm p { margin: 0; }
+.wm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.wm-run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.wm-note { font-size: 12px; line-height: 16px; color: var(--muted); max-width: 110ch; }
+.wm-error { color: var(--alert); font-weight: 600; }
+.wm-stale {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--hw);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.wm-chip { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+
+/* Progress */
+.wm-progress { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wm-progress-bar { flex: none; width: 160px; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.wm-progress-bar span { display: block; height: 100%; border-radius: 4px; background: var(--ink); }
+.wm-progress-text { font-size: 12px; line-height: 16px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+/* Level switch */
+.wm-seg { display: inline-flex; border: 1px solid var(--field-border); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.wm-seg-btn { height: 32px; padding: 0 14px; border: 0; background: transparent; color: var(--ink); font: 500 13px var(--font-sans); }
+.wm-seg-btn + .wm-seg-btn { border-left: 1px solid var(--field-border); }
+.wm-seg-btn:hover { background: var(--ground); }
+.wm-seg-btn[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); font-weight: 600; }
+.wm-seg-btn:focus-visible { outline-offset: -3px; }
+
+/* The chart is a table: two bar columns meet at the axis. */
+.wm-scroll { overflow-x: auto; }
+.wm-table { width: 100%; border-collapse: collapse; }
+.wm-table th, .wm-table td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--border-soft);
+  font-weight: 400;
+}
+.wm-table thead th { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); vertical-align: bottom; white-space: nowrap; }
+.wm-table tbody tr:last-child th, .wm-table tbody tr:last-child td { border-bottom: 0; }
+.wm-table .is-num { text-align: right; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wm-col-rank { width: 28px; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.wm-name { min-width: 150px; }
+.wm-label { display: block; font-weight: 600; }
+.wm-sub { display: block; font-size: 12px; line-height: 16px; color: var(--muted); font-weight: 400; }
+.wm-detail, .wm-moved { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.wm-detail { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.wm-swing { font-weight: 600; }
+.wm-table td.wm-action { padding-right: 0; text-align: right; white-space: nowrap; }
+
+.wm-table th.wm-bar-head, .wm-table td.wm-bar-cell { width: 17%; min-width: 120px; }
+.wm-table th.wm-bar-head.is-left { text-align: right; padding-right: 8px; }
+.wm-table th.wm-bar-head.is-right { padding-left: 8px; }
+.wm-table td.wm-bar-cell.is-left { padding-right: 0; }
+.wm-table td.wm-bar-cell.is-right { padding-left: 0; border-left: 1px solid var(--line); }
+.wm-bar-wrap { display: flex; align-items: center; gap: 6px; }
+.wm-bar-cell.is-right .wm-bar-wrap { flex-direction: row-reverse; }
+.wm-val { flex: none; width: 40px; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.wm-bar-cell.is-right .wm-val { text-align: left; }
+.wm-bar { flex: 1; min-width: 0; height: 14px; display: flex; }
+.wm-bar-cell.is-left .wm-bar { justify-content: flex-end; }
+.wm-fill { display: block; height: 100%; min-width: 2px; }
+.wm-bar-cell.is-left .wm-fill { border-radius: 3px 0 0 3px; }
+.wm-bar-cell.is-right .wm-fill { border-radius: 0 3px 3px 0; }
+.wm-fill.is-gain, .wm-swatch.is-gain { background: var(--ink); }
+/* Hatched and outlined, so a loss differs from a gain by pattern as well as by colour. */
+.wm-fill.is-loss, .wm-swatch.is-loss {
+  background: repeating-linear-gradient(135deg, var(--alert) 0 2px, var(--panel) 2px 5px);
+  border: 1px solid var(--alert);
+}
+
+.wm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.wm-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wm-swatch { width: 18px; height: 10px; border-radius: 2px; }
+.wm-more { align-self: flex-start; }
+.wm-unclear { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.wm-unclear > div { align-self: stretch; }
+
+/* Full list: a large panel over the page. */
+.wm-dialog {
+  width: min(1240px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 40px var(--shadow-strong);
+  overflow: auto;
+}
+.wm-dialog::backdrop { background: var(--shadow-strong); }
+.wm-dialog-body { display: flex; flex-direction: column; gap: 12px; padding: 16px 20px 20px; }
+.wm-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -16px -20px 0;
+  padding: 14px 20px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border-soft);
+}
+.wm-dialog-title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }

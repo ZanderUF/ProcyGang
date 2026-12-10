@@ -1,4 +1,4 @@
-import { TextField, SelectField, plural } from '../components';
+import { Input, MoreSettings, plural } from '../components';
 import { ProcessDiagram } from './ProcessDiagram';
 import { ProcessTextEditor } from './ProcessTextEditor';
 import { StageForm, orgSkills, usePicking } from './StageForm';
@@ -6,10 +6,8 @@ import {
   addProcess,
   insertStage,
   moveStageTo,
-  patchProcess,
   processUsers,
   removeProcess,
-  setProcessKind,
   setReworkTarget,
 } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
@@ -128,23 +126,7 @@ export function ProcessesEditor({
         <>
           <div className="card">
             <div className="row">
-              <TextField
-                label="Process name"
-                width={240}
-                required
-                value={proc.name}
-                onCommit={(name) => update((s) => patchProcess(s, proc.id, { name }))}
-              />
-              <SelectField
-                label="For deliverables that are"
-                width={180}
-                value={proc.kind}
-                options={[
-                  { value: 'hardware', label: '■ Hardware' },
-                  { value: 'digital', label: '● Digital' },
-                ]}
-                onChange={(kind) => update((s) => setProcessKind(s, proc.id, kind))}
-              />
+              <Input path={`processes.${proc.id}.name`} width={240} required always />
               <span className="grow" />
               <button
                 type="button"
@@ -160,6 +142,9 @@ export function ProcessesEditor({
                 ? `Used by ${users.map((d) => d.name).join(', ')}. A process in use cannot be deleted.`
                 : 'No deliverable uses this process yet.'}
             </div>
+            <MoreSettings paths={[`processes.${proc.id}.kind`]} of={proc.name}>
+              <Input path={`processes.${proc.id}.kind`} width={200} />
+            </MoreSettings>
             {issueAt(issues, `processes.${proc.id}.stages`) ? (
               <div className="field-error" role="alert">
                 {issueAt(issues, `processes.${proc.id}.stages`)}

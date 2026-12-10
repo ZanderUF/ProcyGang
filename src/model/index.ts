@@ -78,6 +78,27 @@ export type {
   SetupTab,
 } from './inputs';
 
+export {
+  SENSITIVITY_DEFAULTS,
+  INPUT_GROUP_LABELS,
+  sensitivitySteps,
+  runSensitivity,
+  rollupByEntity,
+  rollupByGroup,
+  sensitivityRanks,
+} from './sensitivity';
+export type {
+  SensitivityOptions,
+  SensitivityResult,
+  SensitivityProgress,
+  SensitivityLevel,
+  SensitivityRollup,
+  SensitivityDirection,
+  InputSensitivity,
+  MetricShift,
+  SkippedInput,
+} from './sensitivity';
+
 /** Deep copy with a new id, traceable to the original through `basedOn`. */
 export function makeVariant(scenario: Scenario, name: string): Scenario {
   const copy = structuredClone(scenario);

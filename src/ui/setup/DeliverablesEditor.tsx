@@ -1,8 +1,7 @@
-import { Fragment, useState } from 'react';
+import { Fragment } from 'react';
 import type { Dependency, Deliverable, Scenario } from '../../engine/types';
-import { MAX_BUILD_QUANTITY, MAX_SIZE } from '../../model';
-import { NumberField, ScrollArea, SelectField, Tag, TextField } from '../components';
-import { addDeliverable, patchDeliverable, removeDeliverable, setDeliverableProcess } from './setupEdits';
+import { ChangedCount, Input, MoreSettings, ScrollArea, SelectField, Tag, isFilteredOut, useInputs } from '../components';
+import { addDeliverable, patchDeliverable, removeDeliverable } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
 import type { EditorProps } from './shared';
 
@@ -21,9 +20,8 @@ function describe(scenario: Scenario, d: Deliverable, dep: Dependency): string {
 }
 
 export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
-  const [open, setOpen] = useState<string | null>(null);
+  const { catalog, onlyChanged } = useInputs();
   const { deliverables } = scenario.project;
-  const processOptions = scenario.processes.map((p) => ({ value: p.id, label: p.name }));
   // The build quantity only multiplies material cost, so it is offered where a stage has one.
   const materialProcesses = new Set(
     scenario.processes.filter((p) => p.stages.some((st) => (st.materialCost ?? 0) > 0)).map((p) => p.id),
@@ -36,9 +34,9 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
     <>
       <h2>Deliverables</h2>
       <p className="setup-lead">
-        The work products of the project. Each follows a process; its size scales every stage's effort, and its
-        build quantity (units built per pass, 1 if left empty) multiplies every stage's material cost. A dependency
-        holds one of its stages until another deliverable gets far enough.
+        The work products of the project. Each follows a process and its size scales every stage's effort. Under
+        More settings: its type, its build quantity (units built per pass, which multiplies every stage's material
+        cost) and its dependencies, which hold one of its stages until another deliverable gets far enough.
       </p>
       <ScrollArea className="table-wrap" label="Deliverables table">
         <table className="table table-deliverables">
@@ -46,13 +44,9 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
             <tr>
               <th scope="col">Name</th>
               <th scope="col">Kind</th>
-              <th scope="col">Type</th>
               <th scope="col">Process</th>
               <th scope="col" title="Scales the effort of every stage. 1 = nominal.">
                 Size
-              </th>
-              <th scope="col" title="Units built on each pass. Multiplies the material cost of a stage every time the deliverable enters it.">
-                Build quantity
               </th>
             </tr>
           </thead>
@@ -60,20 +54,18 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
             {deliverables.map((d) => {
               const base = `deliverables.${d.id}`;
               const depError = hasErrorUnder(issues, `${base}.dependsOn`);
-              const isOpen = open === d.id;
               const others = deliverables.filter((x) => x.id !== d.id);
               const own = stagesOf(scenario, d.id);
+              // The build quantity only matters where a stage has a material cost.
+              const hasQuantity = materialProcesses.has(d.processId) || d.buildQuantity !== undefined;
+              const advanced = [`${base}.type`, ...(hasQuantity ? [`${base}.buildQuantity`] : []), `${base}.dependsOn`];
+              const all = [`${base}.processId`, `${base}.size`, ...advanced];
+              if (onlyChanged && all.every((p) => isFilteredOut(catalog.get(p), true))) return null;
               return (
                 <Fragment key={d.id}>
                   <tr className="dep-main">
-                    <td style={{ minWidth: 150, width: '22%' }}>
-                      <TextField
-                        label="Name"
-                        hideLabel
-                        required
-                        value={d.name}
-                        onCommit={(name) => update((s) => patchDeliverable(s, d.id, { name }))}
-                      />
+                    <td style={{ minWidth: 170, width: '30%' }}>
+                      <Input path={`${base}.name`} hideLabel required always width="auto" />
                     </td>
                     <td>
                       <div style={{ paddingTop: 5 }}>
@@ -82,63 +74,16 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                         </Tag>
                       </div>
                     </td>
-                    <td style={{ minWidth: 100 }}>
-                      <TextField
-                        label={`Type of ${d.name}`}
-                        hideLabel
-                        value={d.type}
-                        onCommit={(type) => update((s) => patchDeliverable(s, d.id, { type }))}
-                      />
+                    <td style={{ minWidth: 170, width: '26%' }}>
+                      <Input path={`${base}.processId`} label={`Process of ${d.name}`} hideLabel width="auto" />
                     </td>
-                    <td style={{ minWidth: 150, width: '18%' }}>
-                      <SelectField
-                        label={`Process of ${d.name}`}
-                        hideLabel
-                        value={d.processId}
-                        options={processOptions}
-                        error={issueAt(issues, `${base}.processId`)}
-                        onChange={(processId) => update((s) => setDeliverableProcess(s, d.id, processId))}
-                      />
-                    </td>
-                    <td style={{ minWidth: 72, width: 72 }}>
-                      <NumberField
-                        label={`Size of ${d.name}`}
-                        hideLabel
-                        min={0.05}
-                        max={MAX_SIZE}
-                        step={0.1}
-                        value={d.size}
-                        error={issueAt(issues, `${base}.size`)}
-                        onCommit={(size) => update((s) => patchDeliverable(s, d.id, { size }))}
-                      />
-                    </td>
-                    <td style={{ minWidth: 84, width: 84 }}>
-                      {materialProcesses.has(d.processId) || d.buildQuantity !== undefined ? (
-                        <NumberField
-                          label={`Build quantity of ${d.name}`}
-                          hideLabel
-                          min={1}
-                          max={MAX_BUILD_QUANTITY}
-                          integer
-                          step={1}
-                          placeholder="1"
-                          value={d.buildQuantity}
-                          error={issueAt(issues, `${base}.buildQuantity`)}
-                          onCommit={(n) =>
-                            update((s) => patchDeliverable(s, d.id, { buildQuantity: n === 1 ? undefined : n }))
-                          }
-                          onClear={() => update((s) => patchDeliverable(s, d.id, { buildQuantity: undefined }))}
-                        />
-                      ) : (
-                        <span className="cell-text muted" title="No stage of its process has a material cost, so a quantity would change nothing.">
-                          no material
-                        </span>
-                      )}
+                    <td style={{ minWidth: 124, width: 124 }}>
+                      <Input path={`${base}.size`} label={`Size of ${d.name}`} hideLabel hint={null} width="auto" />
                     </td>
                   </tr>
                   {/* Its own line under the fields, so the text is never squeezed into a narrow column. */}
                   <tr className="dep-line">
-                    <td colSpan={6}>
+                    <td colSpan={4}>
                       <div className="dep-line-body">
                         <span className="dep-line-label">Waits for</span>
                         <div className="grow">
@@ -157,21 +102,13 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                             </div>
                           ) : null}
                         </div>
-                        <button
-                          type="button"
-                          className="btn btn-small"
-                          aria-expanded={isOpen}
-                          aria-label={`${isOpen ? 'Close' : 'Edit'} dependencies of ${d.name}`}
-                          onClick={() => setOpen(isOpen ? null : d.id)}
-                        >
-                          {isOpen ? 'Close' : 'Edit dependencies'}
-                        </button>
+                        <ChangedCount paths={all} />
                       </div>
-                    </td>
-                  </tr>
-                  {isOpen ? (
-                    <tr className="sub">
-                      <td colSpan={6}>
+                      <MoreSettings paths={advanced} of={d.name} className="dep-more">
+                        <Input path={`${base}.type`} label="Type" width={170} />
+                        {hasQuantity ? <Input path={`${base}.buildQuantity`} /> : null}
+                        {onlyChanged ? null : (
+                        <Input path={`${base}.dependsOn`} width="100%" hint={null}>
                         <div className="dep-list">
                           {d.dependsOn.map((dep, i) => {
                             const upStages = stagesOf(scenario, dep.deliverableId);
@@ -242,18 +179,22 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                               type="button"
                               className="btn btn-small btn-danger"
                               disabled={deliverables.length <= 1}
-                              onClick={() => {
-                                setOpen(null);
-                                update((s) => removeDeliverable(s, d.id));
-                              }}
+                              onClick={() => update((s) => removeDeliverable(s, d.id))}
                             >
                               Remove {d.name}
                             </button>
                           </div>
                         </div>
-                      </td>
-                    </tr>
-                  ) : null}
+                        </Input>
+                        )}
+                        {hasQuantity ? null : (
+                          <span className="muted grow">
+                            No build quantity: no stage of its process has a material cost, so it would change nothing.
+                          </span>
+                        )}
+                      </MoreSettings>
+                    </td>
+                  </tr>
                 </Fragment>
               );
             })}

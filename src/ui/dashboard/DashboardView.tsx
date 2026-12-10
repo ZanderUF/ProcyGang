@@ -1,7 +1,7 @@
 /**
  * The dashboard: the latest batch of the active scenario as a grid of tiles.
  * It only reads the results store and starts batches through it; nothing is
- * simulated here.
+ * simulated here. "What matters most" (../sensitivity) keeps its own store.
  */
 import { useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
@@ -10,6 +10,7 @@ import { validateScenario } from '../../model';
 import { formatDeadline, formatCost, formatDuration, formatInt, formatPercent } from '../results/format';
 import { isStale, useResultsStore } from '../results/resultsStore';
 import type { BatchEntry } from '../results/resultsStore';
+import { WhatMattersTile } from '../sensitivity/WhatMatters';
 import { familyOf, useActiveScenario, useAppStore } from '../store';
 import {
   bannerKind,
@@ -597,6 +598,7 @@ export function DashboardView() {
             </div>
           )}
         </Tile>
+        <WhatMattersTile scenario={scenario} />
         <CompareTile scenario={scenario} />
         <TimeTile entry={entry} />
         <ChecksTile scenario={scenario} />

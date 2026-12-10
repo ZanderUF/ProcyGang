@@ -23,6 +23,7 @@ import {
 } from './logic';
 import { isStale, useResultsStore } from './resultsStore';
 import type { BatchEntry } from './resultsStore';
+import { SetupDifferences, useSetupSummaries } from './SetupDifferences';
 
 /** Line styles that stay distinguishable without colour. */
 const LINE_STYLES = [
@@ -63,9 +64,9 @@ function useRows(active: Scenario): Row[] {
   }, [scenarios, entries, active]);
 }
 
-/** Scroll the results panel (only it, not the page) to the full comparison and move focus there. */
-function showCompareSection(): void {
-  const heading = document.getElementById('res-compare-title');
+/** Scroll the results panel (only it, not the page) to a heading of the full comparison and move focus there. */
+function showCompareSection(id = 'res-compare-title'): void {
+  const heading = document.getElementById(id);
   if (!heading) return;
   let scroller = heading.parentElement;
   while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
@@ -96,6 +97,7 @@ export function CompareSummary({ active }: { active: Scenario }) {
   const scenarioCount = useAppStore((s) => familyOf(active, s.scenarios).length);
   const setActive = useAppStore((s) => s.setActive);
   const rows = useRows(active);
+  const setups = useSetupSummaries(active);
   const mine = rows.find((r) => r.active);
   const others = rows.filter((r) => !r.active);
 
@@ -134,6 +136,7 @@ export function CompareSummary({ active }: { active: Scenario }) {
               ? value - myValue
               : null;
           const why = mine ? mainDifferences(row.entry.profile, mine.entry.profile) : [];
+          const setup = setups.get(row.scenario.id);
           const deltas: string[] = [];
           if (scoreDelta !== null) {
             deltas.push(scoreDelta === 0 ? 'same score' : `score ${scoreDelta > 0 ? '+' : '-'}${Math.abs(scoreDelta)}`);
@@ -160,6 +163,12 @@ export function CompareSummary({ active }: { active: Scenario }) {
                   {row.stale ? <StaleMark /> : null}
                 </p>
               ) : null}
+              {setup ? (
+                <p className="res-compare-setup">
+                  <span className="res-muted">Setup: </span>
+                  {setup.summary}
+                </p>
+              ) : null}
             </li>
           );
         })}
@@ -182,6 +191,16 @@ export function CompareSummary({ active }: { active: Scenario }) {
         >
           Compare variants
         </a>
+        . What was changed in each:{' '}
+        <a
+          href="#res-setup-title"
+          onClick={(e) => {
+            e.preventDefault();
+            showCompareSection('res-setup-title');
+          }}
+        >
+          Setup differences
+        </a>
         .
       </p>
     </section>
@@ -194,6 +213,7 @@ export function CompareSummary({ active }: { active: Scenario }) {
 
 export function CompareSection({ active, metric }: { active: Scenario; metric: PanelMetricKey }) {
   const setActive = useAppStore((s) => s.setActive);
+  const familySize = useAppStore((s) => familyOf(active, s.scenarios).length);
   const rows = useRows(active);
 
   const primary = primaryMetric(active);
@@ -228,7 +248,19 @@ export function CompareSection({ active, metric }: { active: Scenario; metric: P
   );
   const reference = shownRows[0];
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    // No batch yet: the setups can still be compared.
+    if (familySize < 2) return null;
+    return (
+      <section className="res-section" aria-labelledby="res-compare-title">
+        <h2 className="section-title" id="res-compare-title" tabIndex={-1}>
+          Compare variants
+        </h2>
+        <p className="res-note">No variant has results yet. Their setups can be compared already.</p>
+        <SetupDifferences active={active} />
+      </section>
+    );
+  }
 
   return (
     <section className="res-section" aria-labelledby="res-compare-title">
@@ -446,6 +478,8 @@ export function CompareSection({ active, metric }: { active: Scenario; metric: P
       ) : (
         <p className="res-note">No variant has data for this metric.</p>
       )}
+
+      <SetupDifferences active={active} />
     </section>
   );
 }

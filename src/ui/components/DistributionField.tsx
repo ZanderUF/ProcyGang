@@ -1,6 +1,7 @@
 import type { Distribution } from '../../engine/types';
 import { convertDistribution, distMean, distributionProblem, formatNumber } from './distribution';
 import { NumberField, SelectField } from './fields';
+import { shapeOutline, shapeWords } from './inputFormat';
 import './components.css';
 
 export interface DistributionFieldProps {
@@ -22,9 +23,38 @@ const KINDS = [
   { value: 'lognormal', label: 'Lognormal' },
 ] as const;
 
-/** Edits a distribution's kind and parameters and shows its mean. */
+const SHAPE_W = 56;
+const SHAPE_H = 22;
+
+/** A small drawing of the distribution: an upright line for a fixed value, a hump for a spread. */
+export function DistributionShape({ value }: { value: Distribution }) {
+  const outline = shapeOutline(value, SHAPE_W, SHAPE_H);
+  return (
+    <svg
+      className={outline.spike ? 'dist-shape dist-shape-spike' : 'dist-shape'}
+      width={SHAPE_W}
+      height={SHAPE_H}
+      viewBox={`0 0 ${SHAPE_W} ${SHAPE_H}`}
+      role="img"
+      aria-label={shapeWords(value)}
+    >
+      <line className="dist-shape-base" x1={0} y1={SHAPE_H - 0.5} x2={SHAPE_W} y2={SHAPE_H - 0.5} />
+      <path d={outline.path} />
+    </svg>
+  );
+}
+
+/** "d" for working days, "pd" for person-days: the short unit beside each value. */
+function shortUnit(unit: string): string | undefined {
+  if (unit === 'working days' || unit === 'days') return 'd';
+  if (unit === 'person-days') return 'pd';
+  return unit === '' ? undefined : unit;
+}
+
+/** Edits a distribution's kind and parameters, and shows its unit, its shape and its mean. */
 export function DistributionField({ label, value, onChange, unit, error }: DistributionFieldProps) {
   const problem = error ?? distributionProblem(value);
+  const short = shortUnit(unit);
   return (
     <div className="dist" role="group" aria-label={label}>
       <div className="dist-row">
@@ -38,7 +68,8 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
         {value.kind === 'fixed' ? (
           <NumberField
             label="Value"
-            width={72}
+            width={84}
+            unit={short}
             min={0}
             max={MAX_ESTIMATE_DAYS}
             step={0.5}
@@ -50,7 +81,8 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
           <>
             <NumberField
               label="Minimum"
-              width={72}
+              width={84}
+              unit={short}
               min={0}
               max={MAX_ESTIMATE_DAYS}
               step={0.5}
@@ -59,7 +91,8 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
             />
             <NumberField
               label="Most likely"
-              width={72}
+              width={84}
+              unit={short}
               min={0}
               max={MAX_ESTIMATE_DAYS}
               step={0.5}
@@ -68,7 +101,8 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
             />
             <NumberField
               label="Maximum"
-              width={72}
+              width={84}
+              unit={short}
               min={0}
               max={MAX_ESTIMATE_DAYS}
               step={0.5}
@@ -81,7 +115,8 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
           <>
             <NumberField
               label="Median"
-              width={72}
+              width={84}
+              unit={short}
               min={0}
               max={MAX_ESTIMATE_DAYS}
               step={0.5}
@@ -101,7 +136,10 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
         ) : null}
       </div>
       <div className="dist-mean">
-        Mean <b>{formatNumber(distMean(value), 2)}</b> {unit}
+        <DistributionShape value={value} />
+        <span>
+          Mean <b>{formatNumber(distMean(value), 2)}</b> {unit}
+        </span>
       </div>
       {problem ? (
         <div className="field-error" role="alert">

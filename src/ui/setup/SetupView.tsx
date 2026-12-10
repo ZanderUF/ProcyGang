@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { ValidationIssue } from '../../model';
 import { validateScenario } from '../../model';
+import { ChangedFilter, InputsProvider, Switch, countChangedWhere, useInputs } from '../components';
+import { usePrefs } from '../shell/prefs';
 import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { DeliverablesEditor } from './DeliverablesEditor';
 import { ImportExport } from './ImportExport';
@@ -17,6 +19,13 @@ import './setup.css';
 
 const locate = locateIssue;
 
+/** How many inputs of a tab differ from their default, with the switch that hides the others. */
+function TabChanged({ tab, onlyChanged, onOnlyChanged }: { tab: SetupTab; onlyChanged: boolean; onOnlyChanged: (on: boolean) => void }) {
+  const { catalog } = useInputs();
+  const count = countChangedWhere(catalog, (def) => def.where.view === 'setup' && def.where.tab === tab);
+  return <ChangedFilter count={count} onlyChanged={onlyChanged} onOnlyChanged={onOnlyChanged} where="on this tab" />;
+}
+
 export function SetupView() {
   const scenario = useActiveScenario();
   const update = useUpdateActive();
@@ -30,6 +39,10 @@ export function SetupView() {
   const [processMode, setProcessMode] = useState<ProcessMode>('form');
   // The text editor needs the width of the Checks panel; it is folded away there until asked for.
   const [checksInText, setChecksInText] = useState(false);
+  // "Show all settings" is remembered with the other preferences; "Only changed" lasts while Setup is open.
+  const showAll = usePrefs((s) => s.showAllSettings) ?? false;
+  const setShowAll = usePrefs((s) => s.setShowAllSettings);
+  const [onlyChanged, setOnlyChanged] = useState(false);
 
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
   const errors = issues.filter((i) => i.level === 'error');
@@ -78,6 +91,7 @@ export function SetupView() {
   };
 
   return (
+    <InputsProvider scenario={scenario} issues={issues} update={update} showAll={showAll} onlyChanged={onlyChanged}>
     <div className="setup">
       <nav className="setup-nav" aria-label="Setup sections">
         <h2 className="section-title">Setup</h2>
@@ -101,9 +115,18 @@ export function SetupView() {
             </button>
           ))}
         </div>
+        <div className="setup-nav-foot">
+          <Switch
+            label="Show all settings"
+            checked={showAll}
+            onChange={setShowAll}
+            hint="Opens every “More settings” in Setup and in the Organization view"
+          />
+        </div>
       </nav>
 
       <section className="setup-main" id="setup-panel" role="tabpanel" aria-labelledby={`setup-tab-${tab}`}>
+        {tab !== 'io' ? <TabChanged tab={tab} onlyChanged={onlyChanged} onOnlyChanged={setOnlyChanged} /> : null}
         {tab === 'project' ? <ProjectEditor {...props} /> : null}
         {tab === 'deliverables' ? <DeliverablesEditor {...props} /> : null}
         {tab === 'processes' ? (
@@ -175,5 +198,6 @@ export function SetupView() {
         ) : null}
       </aside>
     </div>
+    </InputsProvider>
   );
 }

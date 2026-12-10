@@ -140,7 +140,12 @@
 .dist { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dist-row { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; }
 .dist-row .field { flex: 0 0 auto; }
-.dist-mean { font-size: 12px; line-height: 16px; color: var(--muted); }
+.dist-mean { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
+/* The shape of the estimate: one upright line when it is fixed, a filled hump when it is a spread. */
+.dist-shape { flex: 0 0 auto; display: block; }
+.dist-shape path { fill: var(--track); stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.dist-shape-spike path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.dist-shape-base { stroke: var(--line); stroke-width: 1; }
 .dist-mean b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
 
 /* Scroll area: content that does not fit scrolls inside its own box, and every
@@ -181,3 +186,208 @@
 .scroll-area::after { right: 0; background: linear-gradient(to left, var(--shadow-soft), transparent); }
 .scroll-area:has(> .scroll-cue-left)::before { opacity: 1; }
 .scroll-area:has(> .scroll-cue-right)::after { opacity: 1; }
+
+/* ---------------------------------------------------------------------------
+   Input fields by kind (InputField.tsx). Each kind has its own affix or
+   control, so the kind is never told by colour alone.
+   --------------------------------------------------------------------------- */
+.inp { max-width: 100%; }
+.inp-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 16px; }
+/* Only a label for screen readers inside: takes no room. */
+.inp-head-bare { display: contents; }
+.inp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.inp-with-after { align-items: flex-start; flex-wrap: wrap; }
+
+/* A number box with what it is measured in on its edge. */
+.fx {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  height: 32px;
+  min-width: 0;
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.fx:hover { border-color: var(--ink); }
+.fx:focus-within { outline: 2px solid var(--select); outline-offset: 2px; }
+.fx[data-invalid='true'] { border: 2px solid var(--alert); }
+.fx[data-disabled='true'] { background: var(--ground); border-color: var(--border); }
+.fx-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.fx-input:disabled { color: var(--muted); }
+.fx-input::placeholder { color: var(--muted); }
+.fx-affix {
+  flex: 0 0 auto;
+  min-width: 24px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ground);
+  color: var(--ink);
+  font: 500 12px var(--font-mono);
+  white-space: nowrap;
+}
+.fx-prefix { border-right: 1px solid var(--border); }
+.fx-suffix { border-left: 1px solid var(--border); }
+.fx-right .fx-input { text-align: right; }
+.fx-centre .fx-input { text-align: center; padding: 0 4px; }
+.fx-narrow { flex: 0 0 76px; }
+
+/* Chance: how far along 0 to 100% it is. */
+.meter {
+  flex: 1 1 40px;
+  min-width: 28px;
+  height: 10px;
+  border: 1px solid var(--field-border);
+  border-radius: 5px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.meter > span { display: block; height: 100%; background: var(--ink); }
+
+/* Share: a slider beside the box. */
+.inp-slider { flex: 1 1 80px; min-width: 60px; }
+
+/* Count: minus, the number, plus. */
+.stepper { display: flex; align-items: stretch; min-width: 0; }
+.stepper .fx { border-radius: 0; border-left: 0; border-right: 0; }
+.stepper .fx[data-invalid='true'] { border: 2px solid var(--alert); }
+.step-btn {
+  flex: 0 0 30px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--field-border);
+  background: var(--ground);
+  color: var(--ink);
+  font: 500 15px/1 var(--font-mono);
+}
+.step-btn:first-child { border-radius: 6px 0 0 6px; }
+.step-btn:last-child { border-radius: 0 6px 6px 0; }
+.step-btn:hover:not(:disabled) { background: var(--panel); border-color: var(--ink); }
+.step-btn:disabled { color: var(--line); cursor: not-allowed; }
+.step-btn:focus-visible { position: relative; z-index: 1; }
+
+/* Changed from default: a dot and the word; the default shows on hover and focus. */
+.chg {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font: 500 11px/16px var(--font-sans);
+  color: var(--ink);
+}
+.chg-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+.chg-default { display: none; }
+.chg:hover .chg-word, .chg:focus-within .chg-word { display: none; }
+.chg:hover .chg-default, .chg:focus-within .chg-default { display: inline; }
+.chg-reset {
+  min-height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--sw);
+  font: 500 11px/16px var(--font-sans);
+  text-decoration: underline;
+}
+.chg-reset:hover { color: var(--sw-text); }
+.chg-count { display: inline-flex; flex-wrap: nowrap; white-space: nowrap; }
+
+/* The count of a tab or panel with its "Only changed" switch. */
+.chg-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 28px; }
+.chg-bar .chg-count { font-size: 12px; white-space: normal; }
+.chip-btn {
+  height: 28px;
+  padding: 0 10px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--field-border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 500 12px var(--font-sans);
+  white-space: nowrap;
+}
+.chip-btn::before { content: '○'; font-size: 11px; }
+.chip-btn[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.chip-btn[aria-pressed='true']::before { content: '●'; }
+.chip-btn:hover:not(:disabled) { border-color: var(--ink); }
+.chip-btn:disabled { color: var(--line); border-color: var(--border); cursor: not-allowed; }
+
+/* Impact of an input on the score, when a ranking is provided. */
+.impact {
+  padding: 0 6px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  color: var(--ink);
+  font: 600 10px/14px var(--font-sans);
+  white-space: nowrap;
+}
+.impact-low { border-color: var(--border); color: var(--muted); font-weight: 500; }
+
+/* More settings: the advanced inputs of one entity, folded away. */
+.more { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.more-btn {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 10px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 12px var(--font-sans);
+  text-align: left;
+}
+.more-btn > span:first-child::before { content: '▸ '; color: var(--muted); }
+.more-btn[aria-expanded='true'] > span:first-child::before { content: '▾ '; }
+.more-btn:hover { border-color: var(--ink); background: var(--ground); }
+.more-btn[aria-disabled='true'] { cursor: default; border-style: solid; border-color: var(--border); }
+.more-btn[aria-disabled='true']:hover { background: transparent; }
+.more-body, .more-flat { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; min-width: 0; }
+.more-body { padding: 12px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--ground); }
+
+/* On/off switch */
+.switch {
+  min-height: 32px;
+  padding: 4px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 12px/16px var(--font-sans);
+  text-align: left;
+}
+.switch:hover { background: var(--ground); }
+.switch-track {
+  flex: 0 0 30px;
+  height: 18px;
+  padding: 2px;
+  display: flex;
+  border: 1px solid var(--field-border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.switch-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--line); }
+.switch[aria-checked='true'] .switch-track { background: var(--ink); border-color: var(--ink); justify-content: flex-end; }
+.switch[aria-checked='true'] .switch-thumb { background: var(--on-ink); }
+.switch-state { font: 500 11px/16px var(--font-mono); color: var(--muted); }

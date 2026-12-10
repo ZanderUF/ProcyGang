@@ -28,6 +28,8 @@ export interface Prefs {
   theme: ThemeChoice;
   /** true = collapsed to the icon rail. */
   sidebar: SidebarChoice;
+  /** "Show all settings": the editors open every "More settings". Left out when off. */
+  showAllSettings?: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = { theme: 'system', sidebar: { plain: null, railed: null } };
@@ -47,12 +49,13 @@ export function parsePrefs(raw: string | null | undefined): Prefs {
   try {
     const data: unknown = JSON.parse(raw);
     if (typeof data !== 'object' || data === null) return DEFAULT_PREFS;
-    const { theme, sidebar } = data as { theme?: unknown; sidebar?: unknown };
+    const { theme, sidebar, showAllSettings } = data as { theme?: unknown; sidebar?: unknown; showAllSettings?: unknown };
     const side = (typeof sidebar === 'object' && sidebar !== null ? sidebar : {}) as Record<string, unknown>;
     const flag = (v: unknown) => (typeof v === 'boolean' ? v : null);
     return {
       theme: isThemeChoice(theme) ? theme : 'system',
       sidebar: { plain: flag(side['plain']), railed: flag(side['railed']) },
+      ...(showAllSettings === true ? { showAllSettings: true } : {}),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -90,6 +93,7 @@ interface PrefsState extends Prefs {
   setTheme: (theme: ThemeChoice) => void;
   /** Set the sidebar for the kind of view `view` is. */
   setCollapsed: (view: View, collapsed: boolean) => void;
+  setShowAllSettings: (on: boolean) => void;
 }
 
 export const usePrefs = create<PrefsState>((set, get) => ({
@@ -99,11 +103,16 @@ export const usePrefs = create<PrefsState>((set, get) => ({
     const key = isRailedView(view) ? 'railed' : 'plain';
     set({ sidebar: { ...get().sidebar, [key]: collapsed } });
   },
+  setShowAllSettings: (on) => set({ showAllSettings: on }),
 }));
 
 usePrefs.subscribe((state) => {
   try {
-    const data: Prefs = { theme: state.theme, sidebar: state.sidebar };
+    const data: Prefs = {
+      theme: state.theme,
+      sidebar: state.sidebar,
+      ...(state.showAllSettings ? { showAllSettings: true } : {}),
+    };
     storage()?.setItem(PREFS_KEY, JSON.stringify(data));
   } catch {
     // Storage full or unavailable: the choice lasts for this visit.

@@ -1,5 +1,5 @@
 import type { MilestoneCondition, Scenario } from '../../engine/types';
-import { SelectField, TextField } from '../components';
+import { Input, MoreSettings, SelectField, useInputs } from '../components';
 import {
   addFirstPrototype,
   addMilestone,
@@ -20,6 +20,13 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
   const { milestones, deliverables } = scenario.project;
   const deliverableOptions = deliverables.map((d) => ({ value: d.id, label: d.name }));
   const firstPrototype = firstPrototypeMilestone(scenario);
+  const { onlyChanged } = useInputs();
+  const nameOf = (deliverableId: string) => deliverables.find((d) => d.id === deliverableId)?.name ?? '(missing deliverable)';
+  /** "Main board has completed Bring-up test": one condition in words. */
+  const inWords = (c: MilestoneCondition) => {
+    const stage = stagesOf(scenario, c.deliverableId).find((s) => s.id === c.stageId);
+    return `${nameOf(c.deliverableId)} ${stage ? `has completed ${stage.name}` : 'is finished'}`;
+  };
   return (
     <>
       <h2>Milestones</h2>
@@ -27,6 +34,9 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
         A milestone is reached at the first moment every one of its conditions holds. Any milestone can be scored in
         the scorecard.
       </p>
+      {onlyChanged && milestones.length > 0 ? (
+        <div className="card muted">Milestones have no defaults to compare with, so nothing here counts as changed.</div>
+      ) : null}
       {milestones.map((m) => {
         const base = `milestones.${m.id}`;
         const scored = scenario.scorecard.objectives.filter((o) => o.metric === `milestone:${m.id}`);
@@ -34,13 +44,7 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
         return (
           <div key={m.id} className={`card${hasErrorUnder(issues, base) ? ' card-invalid' : ''}`}>
             <div className="row">
-              <TextField
-                label="Milestone name"
-                width={260}
-                required
-                value={m.name}
-                onCommit={(name) => update((s) => patchMilestone(s, m.id, { name }))}
-              />
+              <Input path={`${base}.name`} width={260} required always />
               <span className="muted grow" style={{ paddingBottom: 8 }}>
                 {scored.length > 0 ? `Scored by “${scored.map((o) => o.label).join('”, “')}”` : 'Not scored'}
                 {firstPrototype?.id === m.id ? ' · the first prototype' : ''}
@@ -56,7 +60,21 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
                 Remove
               </button>
             </div>
-            <div className="dep-list">
+            <div className="ms-summary">
+              <span className="dep-line-label">Reached when</span>
+              {m.conditions.length === 0 ? (
+                <span className="muted">No conditions yet</span>
+              ) : (
+                <ul className="dep-summary">
+                  {m.conditions.map((c, i) => (
+                    <li key={i}>{inWords(c)}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {onlyChanged ? null : (
+            <MoreSettings paths={[`${base}.conditions`]} of={m.name}>
+            <div className="dep-list grow">
               {m.conditions.map((c, i) => {
                 const patch = (p: Partial<MilestoneCondition>) => {
                   const next: MilestoneCondition = { ...c, ...p };
@@ -113,6 +131,13 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
                 </button>
               </div>
             </div>
+            </MoreSettings>
+            )}
+            {onlyChanged && issueAt(issues, `${base}.conditions`) ? (
+              <div className="field-error" role="alert">
+                {issueAt(issues, `${base}.conditions`)}
+              </div>
+            ) : null}
           </div>
         );
       })}

@@ -1,18 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ProcessFlow, Stage, StageKind } from '../../engine/types';
-import { FALLBACK_SKILL, MAX_MATERIAL_COST, defaultEffort, defaultLeadTime } from '../../model';
-import { DistributionField, NumberField, SelectField, TextField } from '../components';
-import { moveStage, patchStage, removeStage, setStageKind } from './setupEdits';
-import { hasErrorUnder, issueAt } from './shared';
+import { FALLBACK_SKILL } from '../../model';
+import { ChangedCount, Input, MoreSettings, isFilteredOut, tierPaths, useInputs } from '../components';
+import { moveStage, removeStage } from './setupEdits';
+import { hasErrorUnder } from './shared';
 import type { EditorProps } from './shared';
-
-const STAGE_KINDS: { value: StageKind; label: string }[] = [
-  { value: 'work', label: 'Work' },
-  { value: 'review', label: 'Review' },
-  { value: 'test', label: 'Test' },
-  { value: 'gate', label: 'Gate (approval)' },
-  { value: 'wait', label: 'Wait (lead time)' },
-];
 
 const KIND_NOTE: Record<StageKind, string> = {
   work: 'A person with the skill spends the effort. May add a hidden defect.',
@@ -54,16 +46,49 @@ export interface StageFormProps extends EditorProps {
   onPicking: (on: boolean) => void;
 }
 
-/** Every field of one stage, with move and remove. Used by the form editor and beside the text editor. */
+/** Width of a stage's fields by catalog field; the others take the width of their kind. */
+const FIELD_WIDTH: Readonly<Record<string, number>> = { skill: 150, reworkTo: 230 };
+
+/**
+ * One stage: its name and kind, the basic inputs of the input catalog, and
+ * the rest behind "More settings". Used by the form editor and beside the
+ * text editor.
+ */
 export function StageForm({ scenario, issues, update, proc, stage, onSelectStage, picking: pickingHere, onPicking }: StageFormProps) {
   const [confirmStage, setConfirmStage] = useState<string | null>(null);
-  const { skills, defaultSkill } = orgSkills(scenario);
+  const { catalog, onlyChanged } = useInputs();
   const index = proc.stages.indexOf(stage);
   const sp = `processes.${proc.id}.stages.${stage.id}`;
-  const person = stage.kind === 'work' || stage.kind === 'review' || stage.kind === 'test';
-  const checks = stage.kind === 'review' || stage.kind === 'test' || stage.kind === 'gate';
   const earlier = proc.stages.slice(0, index);
-  const set = (patch: Partial<Omit<Stage, 'id'>>) => update((s) => patchStage(s, proc.id, stage.id, patch));
+  // The name and the kind sit in the heading; the catalog decides which of the others are basic.
+  const { basic, advanced } = tierPaths(catalog, sp, ['name', 'kind']);
+  const all = [`${sp}.kind`, ...basic, ...advanced];
+  const nothingShown = onlyChanged && all.every((p) => isFilteredOut(catalog.get(p), true));
+  const field = (path: string) => {
+    const name = path.slice(sp.length + 1);
+    if (name === 'reworkTo') {
+      return (
+        <Input
+          key={path}
+          path={path}
+          width={FIELD_WIDTH[name]}
+          hint={earlier.length === 0 ? 'Needs an earlier stage' : undefined}
+          after={
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={earlier.length === 0}
+              aria-pressed={pickingHere}
+              onClick={() => onPicking(!pickingHere)}
+            >
+              {pickingHere ? 'Cancel choosing' : 'Choose in the drawing'}
+            </button>
+          }
+        />
+      );
+    }
+    return <Input key={path} path={path} width={FIELD_WIDTH[name]} />;
+  };
   const referenced =
     proc.stages.some((s) => s.reworkTo === stage.id) ||
     scenario.project.deliverables.some(
@@ -85,21 +110,10 @@ export function StageForm({ scenario, issues, update, proc, stage, onSelectStage
         <span className={`stage-num${proc.kind === 'hardware' ? ' stage-num-hw' : ''}`} aria-hidden="true">
           {index + 1}
         </span>
-        <TextField
-          label="Stage name"
-          width={220}
-          required
-          value={stage.name}
-          onCommit={(name) => set({ name })}
-        />
-        <SelectField
-          label="Kind"
-          width={160}
-          value={stage.kind}
-          options={STAGE_KINDS}
-          onChange={(kind) => update((s) => setStageKind(s, proc.id, stage.id, kind, defaultSkill))}
-        />
+        <Input path={`${sp}.name`} width={220} required always />
+        <Input path={`${sp}.kind`} width={170} />
         <span className="grow" />
+        <ChangedCount paths={all} className="stage-changed" />
         <button
           type="button"
           className="btn btn-small"
@@ -148,153 +162,16 @@ export function StageForm({ scenario, issues, update, proc, stage, onSelectStage
         </div>
       ) : null}
       <div className="muted stage-note">{KIND_NOTE[stage.kind]}</div>
-      <div className="stage-fields">
-        {person ? (
-          <TextField
-            label="Skill needed"
-            width={150}
-            value={stage.skill ?? ''}
-            options={skills}
-            error={issueAt(issues, `${sp}.skill`)}
-            onCommit={(skill) => set({ skill: skill.trim().toLowerCase() || undefined })}
-          />
-        ) : null}
-        {person ? (
-          stage.effort ? (
-            <DistributionField
-              label="Effort per unit of size"
-              unit="person-days"
-              value={stage.effort}
-              onChange={(effort) => set({ effort })}
-            />
-          ) : (
-            <div className="field">
-              <span className="field-error">{issueAt(issues, `${sp}.effort`) ?? 'No effort set.'}</span>
-              <button
-                type="button"
-                className="btn btn-small"
-                onClick={() => set({ effort: defaultEffort() })}
-              >
-                Set an effort
-              </button>
-            </div>
-          )
-        ) : null}
-        {stage.kind === 'wait' ? (
-          stage.leadTime ? (
-            <DistributionField
-              label="Lead time"
-              unit="working days"
-              value={stage.leadTime}
-              onChange={(leadTime) => set({ leadTime })}
-            />
-          ) : (
-            <div className="field">
-              <span className="field-error">{issueAt(issues, `${sp}.leadTime`) ?? 'No lead time set.'}</span>
-              <button
-                type="button"
-                className="btn btn-small"
-                onClick={() => set({ leadTime: defaultLeadTime() })}
-              >
-                Set a lead time
-              </button>
-            </div>
-          )
-        ) : null}
-        {stage.kind === 'work' ? (
-          <NumberField
-            label="Defect probability"
-            width={130}
-            min={0}
-            max={1}
-            step={0.05}
-            value={stage.defectProb ?? 0}
-            error={issueAt(issues, `${sp}.defectProb`)}
-            hint="Chance one pass adds a hidden defect"
-            onCommit={(defectProb) => set({ defectProb })}
-          />
-        ) : null}
-        {checks ? (
-          <NumberField
-            label="Catch probability"
-            width={130}
-            min={0}
-            max={1}
-            step={0.05}
-            value={stage.catchProb ?? 0}
-            error={issueAt(issues, `${sp}.catchProb`)}
-            hint="Chance each hidden defect is found here"
-            onCommit={(catchProb) => set({ catchProb })}
-          />
-        ) : null}
-        {checks ? (
-          <SelectField
-            label="On a caught defect, rework from"
-            width={210}
-            value={stage.reworkTo ?? ''}
-            options={[
-              { value: '', label: 'Nowhere (no rework)' },
-              ...earlier.map((s) => ({ value: s.id, label: s.name })),
-            ]}
-            error={issueAt(issues, `${sp}.reworkTo`)}
-            hint={earlier.length === 0 ? 'Needs an earlier stage' : undefined}
-            onChange={(v) => set({ reworkTo: v === '' ? undefined : v })}
-          />
-        ) : null}
-        {checks ? (
-          <div className="field">
-            <span className="field-label" aria-hidden="true">
-              &nbsp;
-            </span>
-            <button
-              type="button"
-              className="btn btn-small"
-              disabled={earlier.length === 0}
-              aria-pressed={pickingHere}
-              onClick={() => onPicking(!pickingHere)}
-            >
-              {pickingHere ? 'Cancel choosing' : 'Choose in the drawing'}
-            </button>
-          </div>
-        ) : null}
-        {person ? (
-          <NumberField
-            label="Rework effort factor"
-            width={130}
-            min={0}
-            max={2}
-            step={0.05}
-            unit="×"
-            value={stage.reworkEffortFactor ?? 0.5}
-            hint="Effort of repeat passes"
-            onCommit={(reworkEffortFactor) => set({ reworkEffortFactor })}
-          />
-        ) : null}
-        <NumberField
-          label="Material cost per pass"
-          width={130}
-          min={0}
-          max={MAX_MATERIAL_COST}
-          step={100}
-          value={stage.materialCost ?? 0}
-          hint="Charged on each entry"
-          onCommit={(materialCost) => set({ materialCost: materialCost === 0 ? undefined : materialCost })}
-        />
-        <NumberField
-          label="WIP limit"
-          width={110}
-          min={1}
-          max={1000}
-          integer
-          step={1}
-          placeholder="none"
-          value={stage.wipLimit}
-          error={issueAt(issues, `${sp}.wipLimit`)}
-          hint="Items at once; empty = no limit"
-          onCommit={(wipLimit) => set({ wipLimit: Math.max(1, Math.round(wipLimit)) })}
-          onClear={() => set({ wipLimit: undefined })}
-        />
-      </div>
+      {nothingShown ? (
+        <div className="muted stage-note">Every setting of this stage is at its default.</div>
+      ) : (
+        <>
+          <div className="stage-fields">{basic.map(field)}</div>
+          <MoreSettings paths={advanced} of={stage.name} className="stage-more">
+            {advanced.map(field)}
+          </MoreSettings>
+        </>
+      )}
     </section>
   );
 }

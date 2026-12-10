@@ -2,7 +2,27 @@ export { TextField, NumberField, SelectField, CheckField } from './fields';
 export type { TextFieldProps, NumberFieldProps, SelectFieldProps, SelectOption, CheckFieldProps } from './fields';
 export { Slider } from './Slider';
 export type { SliderProps } from './Slider';
-export { DistributionField } from './DistributionField';
+export { DistributionField, DistributionShape } from './DistributionField';
+export { InputField } from './InputField';
+export type { InputFieldProps } from './InputField';
+export { InputsProvider, useInputs, useFold, MoreButton, Input, MoreSettings, ChangedCount, ChangedFilter, Switch, isFilteredOut } from './Inputs';
+export type { Fold, InputsValue, InputsProviderProps, InputProps, MoreSettingsProps, ChangedFilterProps, SwitchProps } from './Inputs';
+export { ImpactContext, useImpact } from './ImpactContext';
+export type { ImpactInfo, ImpactLookup } from './ImpactContext';
+export { buildCatalog, entityItems, tierPaths, countChanged, countChangedWhere, changedText, sameInputValue } from './catalog';
+export type { Catalog, CatalogItem } from './catalog';
+export {
+  formatEntry,
+  parseEntry,
+  stepEntry,
+  weeksHint,
+  kindAffix,
+  defaultText,
+  impactText,
+  shapeOutline,
+  HIGH_IMPACT_RANKS,
+} from './inputFormat';
+export { inputHint } from './inputHints';
 export type { DistributionFieldProps } from './DistributionField';
 export { Tag } from './Tag';
 export type { TagProps } from './Tag';

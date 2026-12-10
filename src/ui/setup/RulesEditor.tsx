@@ -1,19 +1,26 @@
 import { Fragment } from 'react';
-import type { AssignmentPolicy, StageKind } from '../../engine/types';
-import { NumberField, ScrollArea, SelectField, formatNumber, plural } from '../components';
-import { patchRules, patchStage, setReworkTarget } from './setupEdits';
-import { hasErrorUnder, issueAt } from './shared';
+import type { StageKind } from '../../engine/types';
+import { formatInputValue } from '../../model';
+import {
+  Input,
+  MoreButton,
+  MoreSettings,
+  ScrollArea,
+  formatNumber,
+  isFilteredOut,
+  plural,
+  useFold,
+  useInputs,
+} from '../components';
+import { hasErrorUnder } from './shared';
 import type { EditorProps } from './shared';
 
-const POLICIES: { value: AssignmentPolicy; label: string; note: string }[] = [
-  { value: 'fifo', label: 'Oldest first', note: 'A free person takes the item that has waited longest.' },
-  { value: 'smallest-first', label: 'Smallest first', note: 'A free person takes the item with the least effort left.' },
-  {
-    value: 'most-blocking-first',
-    label: 'Most blocking first',
-    note: 'A free person takes the item that most other deliverables are waiting on.',
-  },
-];
+/** What each serving order does, under its name from the input catalog. */
+const POLICY_NOTE: Readonly<Record<string, string>> = {
+  fifo: 'A free person takes the item that has waited longest.',
+  'smallest-first': 'A free person takes the item with the least effort left.',
+  'most-blocking-first': 'A free person takes the item that most other deliverables are waiting on.',
+};
 
 const KIND_LABEL: Record<StageKind, string> = {
   work: 'Work',
@@ -23,9 +30,23 @@ const KIND_LABEL: Record<StageKind, string> = {
   wait: 'Wait (lead time)',
 };
 
-export function RulesEditor({ scenario, issues, update }: EditorProps) {
+export function RulesEditor({ scenario, issues }: EditorProps) {
   const { rules, effects } = scenario;
-  const policy = POLICIES.find((p) => p.value === rules.assignment);
+  const { catalog, onlyChanged } = useInputs();
+  const stagePaths = scenario.processes.flatMap((proc) =>
+    proc.stages.map((stage) => `processes.${proc.id}.stages.${stage.id}`),
+  );
+  // The columns of the table that are advanced inputs: one fold for the whole table.
+  const advancedPaths = stagePaths.flatMap((sp) => [`${sp}.reworkTo`, `${sp}.wipLimit`]);
+  const fold = useFold(advancedPaths);
+  const wide = fold.open || onlyChanged;
+  const columns = wide ? 6 : 4;
+  const assignment = catalog.get('rules.assignment');
+  const wip = catalog.get('rules.wipPerPerson');
+  const shown = (sp: string) =>
+    !onlyChanged ||
+    [`${sp}.catchProb`, `${sp}.reworkTo`, `${sp}.wipLimit`].some((p) => !isFilteredOut(catalog.get(p), true));
+  const anyRow = stagePaths.some(shown);
   return (
     <>
       <h2>Rules</h2>
@@ -35,33 +56,36 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
       </p>
       <div className="card">
         <h3 className="section-title">For the whole scenario</h3>
-        <div className="form-grid">
-          <SelectField
-            label="Who gets served first"
-            value={rules.assignment}
-            options={POLICIES}
-            hint={policy?.note}
-            onChange={(assignment) => update((s) => patchRules(s, { assignment }))}
-          />
-          <NumberField
-            label="Items per person at once"
-            min={1}
-            max={10}
-            integer
-            step={1}
-            value={rules.wipPerPerson}
-            error={issueAt(issues, 'rules.wipPerPerson')}
+        <div className="muted">
+          {assignment ? formatInputValue(assignment.def, assignment.value) : '–'} ·{' '}
+          {plural(rules.wipPerPerson, 'item')} per person at once
+        </div>
+        <MoreSettings paths={['rules.assignment', 'rules.wipPerPerson']} of="the whole scenario">
+          <Input path="rules.assignment" width={240} hint={POLICY_NOTE[rules.assignment]} />
+          <Input
+            path="rules.wipPerPerson"
+            width={200}
             hint={
               rules.wipPerPerson <= 1
                 ? '1 = no multitasking'
                 : `Each extra item slows a person by ${formatNumber(effects.multitaskPenalty * 100, 0)}% (multitasking penalty)`
             }
-            onCommit={(n) => update((s) => patchRules(s, { wipPerPerson: Math.max(1, Math.round(n)) }))}
           />
-        </div>
+        </MoreSettings>
+        {onlyChanged && !assignment?.changed && !wip?.changed ? (
+          <div className="muted">Both are at their default.</div>
+        ) : null}
       </div>
+      {onlyChanged ? null : (
+        <div className="row" style={{ alignItems: 'center' }}>
+          <MoreButton fold={fold} noun="columns" of="the stage table" />
+          <span className="muted">
+            {fold.open ? 'Rework target and WIP limit of every stage are shown.' : 'Rework target and WIP limit of every stage.'}
+          </span>
+        </div>
+      )}
       <ScrollArea className="table-wrap" label="Rules of every stage">
-        <table className="table table-rules">
+        <table className="table table-rules" id={fold.id}>
           <caption className="sr-only">Rules of every stage, by process</caption>
           <thead>
             <tr>
@@ -71,19 +95,30 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
               <th scope="col" title="Chance that this stage catches each defect on the item">
                 Chance to catch each defect
               </th>
-              <th scope="col" title="Where the item goes back to when a defect is caught here">
-                On a caught defect, rework from
-              </th>
-              <th scope="col" title="Most items in this stage at once. Empty = no limit.">
-                Items at once (WIP limit)
-              </th>
+              {wide ? (
+                <>
+                  <th scope="col" title="Where the item goes back to when a defect is caught here">
+                    On a caught defect, rework from
+                  </th>
+                  <th scope="col" title="Most items in this stage at once. Empty = no limit.">
+                    Items at once (WIP limit)
+                  </th>
+                </>
+              ) : null}
             </tr>
           </thead>
           <tbody>
+            {!anyRow ? (
+              <tr>
+                <td colSpan={columns} className="muted">
+                  Every stage is at its defaults here.
+                </td>
+              </tr>
+            ) : null}
             {scenario.processes.map((proc) => (
               <Fragment key={proc.id}>
-                <tr className="rules-proc">
-                  <td colSpan={6}>
+                <tr className="rules-proc" hidden={!proc.stages.some((st) => shown(`processes.${proc.id}.stages.${st.id}`))}>
+                  <td colSpan={columns}>
                     {proc.name}{' '}
                     <small>
                       {proc.kind === 'hardware' ? '■ hardware' : '● digital'} · {plural(proc.stages.length, 'stage')}
@@ -93,7 +128,7 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
                 {proc.stages.map((stage, index) => {
                   const sp = `processes.${proc.id}.stages.${stage.id}`;
                   const checks = stage.kind === 'review' || stage.kind === 'test' || stage.kind === 'gate';
-                  const earlier = proc.stages.slice(0, index);
+                  if (!shown(sp)) return null;
                   return (
                     <tr key={stage.id}>
                       <th scope="row" style={{ fontWeight: 500, color: 'var(--ink)', fontSize: 13 }}>
@@ -114,56 +149,44 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
                               : `one person: ${stage.skill ?? 'no skill set'}`}
                         </span>
                       </td>
-                      <td style={{ width: 104 }}>
+                      <td style={{ width: 170, minWidth: 150 }}>
                         {checks ? (
-                          <NumberField
+                          <Input
+                            path={`${sp}.catchProb`}
                             label={`Catch probability of ${stage.name} in ${proc.name}`}
                             hideLabel
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={stage.catchProb ?? 0}
-                            error={issueAt(issues, `${sp}.catchProb`)}
-                            onCommit={(catchProb) => update((s) => patchStage(s, proc.id, stage.id, { catchProb }))}
+                            hint={null}
+                            width="auto"
                           />
                         ) : (
                           <span className="cell-text muted">does not check</span>
                         )}
                       </td>
-                      <td style={{ minWidth: 150 }}>
-                        {checks ? (
-                          <SelectField
-                            label={`Rework target of ${stage.name} in ${proc.name}`}
-                            hideLabel
-                            value={stage.reworkTo ?? ''}
-                            options={[
-                              { value: '', label: 'Nowhere: removed, no rework' },
-                              ...earlier.map((s) => ({ value: s.id, label: s.name })),
-                            ]}
-                            error={issueAt(issues, `${sp}.reworkTo`)}
-                            onChange={(v) => update((s) => setReworkTarget(s, proc.id, stage.id, v === '' ? undefined : v))}
-                          />
-                        ) : (
-                          <span className="cell-text muted">–</span>
-                        )}
-                      </td>
-                      <td style={{ width: 96 }}>
-                        <NumberField
-                          label={`WIP limit of ${stage.name} in ${proc.name}`}
-                          hideLabel
-                          min={1}
-                          max={1000}
-                          integer
-                          step={1}
-                          placeholder="none"
-                          value={stage.wipLimit}
-                          error={issueAt(issues, `${sp}.wipLimit`)}
-                          onCommit={(n) =>
-                            update((s) => patchStage(s, proc.id, stage.id, { wipLimit: Math.max(1, Math.round(n)) }))
-                          }
-                          onClear={() => update((s) => patchStage(s, proc.id, stage.id, { wipLimit: undefined }))}
-                        />
-                      </td>
+                      {wide ? (
+                        <>
+                          <td style={{ minWidth: 170 }}>
+                            {checks ? (
+                              <Input
+                                path={`${sp}.reworkTo`}
+                                label={`Rework target of ${stage.name} in ${proc.name}`}
+                                hideLabel
+                                width="auto"
+                              />
+                            ) : (
+                              <span className="cell-text muted">–</span>
+                            )}
+                          </td>
+                          <td style={{ width: 150, minWidth: 130 }}>
+                            <Input
+                              path={`${sp}.wipLimit`}
+                              label={`WIP limit of ${stage.name} in ${proc.name}`}
+                              hideLabel
+                              hint={null}
+                              width="auto"
+                            />
+                          </td>
+                        </>
+                      ) : null}
                     </tr>
                   );
                 })}
