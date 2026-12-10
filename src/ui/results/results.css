@@ -161,7 +161,7 @@
 .res-bar-fill.is-on, .res-swatch.is-on { background: var(--ink); }
 /* Over target: hatched and outlined, so it differs by pattern as well as by shade. */
 .res-bar-fill.is-over, .res-swatch.is-over {
-  background: repeating-linear-gradient(135deg, #b9c2c9 0 2px, #eef1ee 2px 5px);
+  background: repeating-linear-gradient(135deg, var(--line) 0 2px, var(--ground) 2px 5px);
   border: 1px solid var(--line);
   border-bottom: 0;
 }

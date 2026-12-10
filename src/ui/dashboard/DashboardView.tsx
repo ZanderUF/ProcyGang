@@ -103,7 +103,7 @@ function Banner({ scenario, entry, stale, errorCount }: {
   const batchSize = useResultsStore((s) => s.batchSize);
   const runBatch = useResultsStore((s) => s.runBatch);
   const cancel = useResultsStore((s) => s.cancel);
-  const setView = useAppStore((s) => s.setView);
+  const openProblem = useAppStore((s) => s.openProblem);
   const runningName = useAppStore((s) => s.scenarios.find((x) => x.id === runningId)?.name ?? 'scenario');
 
   const kind = bannerKind({
@@ -117,7 +117,7 @@ function Banner({ scenario, entry, stale, errorCount }: {
   const size = formatInt(batchSize);
   const runButton =
     errorCount > 0 ? (
-      <button type="button" className="btn btn-primary" onClick={() => setView('setup')}>
+      <button type="button" className="btn btn-primary" onClick={() => openProblem()}>
         Open Setup
       </button>
     ) : (
@@ -374,7 +374,7 @@ function CompareTile({ scenario }: { scenario: Scenario }) {
       <p className="dash-note">
         Bar and first number: score out of 100. Last number: {variantFigureLabel(scenario)}.
         {rows.length < 2
-          ? ' This scenario has no other variants. Duplicate it in the Variants menu, or pick a preset in Organization, to compare structures.'
+          ? ' This scenario has no other variants. Duplicate it under Scenarios in the sidebar, or pick a preset in Organization, to compare structures.'
           : ' Select a row to show that variant here.'}
       </p>
       {rows.length > 1 ? (
@@ -510,7 +510,7 @@ function MilestonesTile({ scenario, entry }: { scenario: Scenario; entry: BatchE
 }
 
 function ChecksTile({ scenario }: { scenario: Scenario }) {
-  const setView = useAppStore((s) => s.setView);
+  const openProblem = useAppStore((s) => s.openProblem);
   const summary = useMemo(() => checkSummary(validateScenario(scenario)), [scenario]);
   const allPass = summary.passed === summary.total;
   return (
@@ -546,7 +546,7 @@ function ChecksTile({ scenario }: { scenario: Scenario }) {
             ? 'The scenario runs, but check the warnings.'
             : 'Ready to run.'}
       </p>
-      <button type="button" className="btn btn-small dash-tile-action" onClick={() => setView('setup')}>
+      <button type="button" className="btn btn-small dash-tile-action" onClick={() => openProblem()}>
         Open Setup
       </button>
     </Tile>

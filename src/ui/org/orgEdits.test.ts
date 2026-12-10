@@ -3,7 +3,7 @@ import { approvalLevels } from '../../engine/org';
 import type { Scenario } from '../../engine/types';
 import { applyOrgPreset, validateScenario } from '../../model';
 import { fixtureScenario } from '../setup/fixture';
-import { groupByFamily } from '../shell/VariantMenu';
+import { groupByFamily } from '../shell/Sidebar';
 import {
   addGroup,
   addPerson,

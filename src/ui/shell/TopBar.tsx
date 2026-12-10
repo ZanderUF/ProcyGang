@@ -1,39 +1,77 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { validateScenario } from '../../model';
 import { plural } from '../components';
 import { isStale, useResultsStore } from '../results/resultsStore';
 import { useActiveScenario, useAppStore, useCanRedo, useCanUndo } from '../store';
-import type { View } from '../store';
-import { VariantMenu } from './VariantMenu';
+import { usePrefs } from './prefs';
+import type { ThemeChoice } from './prefs';
 
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' },
-  { id: 'flow', label: 'Flow map' },
-  { id: 'schedule', label: 'Schedule' },
-  { id: 'org', label: 'Organization' },
-  { id: 'setup', label: 'Setup' },
+const THEMES: { id: ThemeChoice; label: string; title: string; path: string }[] = [
+  {
+    id: 'light',
+    label: 'Light',
+    title: 'Light theme',
+    path: 'M10 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM10 2v1.8M10 16.2V18M2 10h1.8M16.2 10H18M4.3 4.3l1.3 1.3M14.4 14.4l1.3 1.3M4.3 15.7l1.3-1.3M14.4 5.6l1.3-1.3',
+  },
+  {
+    id: 'dark',
+    label: 'Dark',
+    title: 'Dark theme',
+    path: 'M16.5 11.6A6.8 6.8 0 0 1 8.4 3.5a6.8 6.8 0 1 0 8.1 8.1Z',
+  },
+  {
+    id: 'system',
+    label: 'System',
+    title: 'Follow the system setting',
+    path: 'M3 4.5h14v9H3zM7.5 16.5h5M10 13.5v3',
+  },
 ];
+
+/** Light, Dark or System. The choice is saved and applied by `useApplyTheme`. */
+function ThemeToggle() {
+  const theme = usePrefs((s) => s.theme);
+  const setTheme = usePrefs((s) => s.setTheme);
+  return (
+    <div className="theme-toggle" role="radiogroup" aria-label="Theme">
+      {THEMES.map((t, index) => (
+        <button
+          key={t.id}
+          type="button"
+          role="radio"
+          className="theme-btn"
+          aria-checked={theme === t.id}
+          aria-label={t.label}
+          title={t.title}
+          tabIndex={theme === t.id ? 0 : -1}
+          onClick={() => setTheme(t.id)}
+          onKeyDown={(e) => {
+            const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+            if (step === 0) return;
+            e.preventDefault();
+            const next = THEMES[(index + step + THEMES.length) % THEMES.length];
+            if (!next) return;
+            setTheme(next.id);
+            const buttons = e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('button');
+            buttons?.[THEMES.indexOf(next)]?.focus();
+          }}
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            <path d={t.path} />
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function TopBar() {
   const scenario = useActiveScenario();
-  const view = useAppStore((s) => s.view);
-  const setView = useAppStore((s) => s.setView);
   const renameScenario = useAppStore((s) => s.renameScenario);
   const undo = useAppStore((s) => s.undo);
   const redo = useAppStore((s) => s.redo);
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
   const [draft, setDraft] = useState<string | null>(null);
-  const nameInput = useRef<HTMLInputElement>(null);
-  // After Duplicate or New scenario the menu closes and the new variant's name is ready to be typed over.
-  const focusName = () => {
-    // Once the top bar shows the new variant.
-    requestAnimationFrame(() => {
-      nameInput.current?.focus();
-      nameInput.current?.select();
-    });
-  };
-
   const errorCount = useMemo(
     () => validateScenario(scenario).filter((i) => i.level === 'error').length,
     [scenario],
@@ -71,7 +109,6 @@ export function TopBar() {
           {scenario.project.name}
         </span>
         <input
-          ref={nameInput}
           className="scenario-name"
           type="text"
           aria-label="Variant name"
@@ -85,25 +122,6 @@ export function TopBar() {
           }}
         />
       </h1>
-      <VariantMenu onNewVariant={focusName} />
-      <nav className="views" aria-label="Views">
-        {VIEWS.map((v) => (
-          <button
-            key={v.id}
-            type="button"
-            className="view-tab"
-            aria-current={view === v.id ? 'page' : undefined}
-            onClick={() => setView(v.id)}
-          >
-            {v.label}
-            {v.id === 'setup' && errorCount > 0 ? (
-              <span className="view-badge" aria-label={`${errorCount} ${errorCount === 1 ? 'error' : 'errors'}`}>
-                {errorCount}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </nav>
       <span className="topbar-spacer" />
       <div className="batch" role="group" aria-label="Batch">
         <span className="batch-status" role="status" aria-live="polite">
@@ -120,7 +138,7 @@ export function TopBar() {
               title={
                 stale
                   ? 'Score of the last batch. The scenario was edited since: run a batch again.'
-                  : `Score of the last batch (${plural(entry?.result.n ?? 0, 'run')}). Details are on the Flow map.`
+                  : `Score of the last batch (${plural(entry?.result.n ?? 0, 'run')}). Details are on the Dashboard and the Flow map.`
               }
             >
               Score <b className="mono">{score}</b>
@@ -168,6 +186,7 @@ export function TopBar() {
       >
         <span aria-hidden="true">↷</span> <span className="bar-btn-text">Redo</span>
       </button>
+      <ThemeToggle />
     </header>
   );
 }

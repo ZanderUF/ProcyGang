@@ -183,8 +183,8 @@
 .dash-swatch.is-leadTime { border: 1px solid var(--line); }
 
 /* Team load */
-.dash-team-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; }
-.dash-team-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(48px, 110px) 48px; align-items: center; column-gap: 10px; }
+.dash-team-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 24px; }
+.dash-team-row { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(32px, 110px) 40px; align-items: center; column-gap: 10px; }
 .dash-team-row .dash-variant-name { font-weight: 400; }
 
 /* Milestones */

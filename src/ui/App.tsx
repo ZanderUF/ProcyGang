@@ -4,7 +4,10 @@ import { OrgView } from './org/OrgView';
 import { ResultsPanel } from './results/ResultsPanel';
 import { RunView } from './run/RunView';
 import { SetupView } from './setup/SetupView';
+import { Sidebar } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
+import { sidebarCollapsed, useApplyTheme, usePrefs, useWindowWidth } from './shell/prefs';
+import { useEffect } from 'react';
 import { useAppStore, useUndoShortcuts } from './store';
 import './shell/shell.css';
 
@@ -14,11 +17,33 @@ export function App() {
   // selection or half-typed value carries over to another scenario.
   const activeId = useAppStore((s) => s.activeId);
   useUndoShortcuts();
+  useApplyTheme();
+
+  const width = useWindowWidth();
+  const choice = usePrefs((s) => s.sidebar);
+  const setCollapsed = usePrefs((s) => s.setCollapsed);
+  const collapsed = sidebarCollapsed(choice, view, width);
+
+  // Ctrl/Cmd+B collapses and shows the sidebar.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
+      e.preventDefault();
+      setCollapsed(view, !collapsed);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, collapsed, setCollapsed]);
 
   return (
     <div className="app">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
       <TopBar />
-      <main className="app-body" id="main">
+      <div className="app-frame" data-side={collapsed ? 'rail' : 'open'}>
+      <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(view, !collapsed)} />
+      <main className="app-body" id="main" tabIndex={-1}>
         {view === 'flow' ? (
           <div className="flow-layout">
             <section className="flow-main" aria-label="Flow map">
@@ -34,6 +59,7 @@ export function App() {
         {view === 'org' ? <OrgView key={activeId} /> : null}
         {view === 'setup' ? <SetupView key={activeId} /> : null}
       </main>
+      </div>
     </div>
   );
 }

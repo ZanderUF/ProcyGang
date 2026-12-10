@@ -17,6 +17,8 @@ import {
   validateScenario,
 } from '../model';
 import type { PresetName } from '../model';
+import { locateIssue } from './setup/shared';
+import type { SetupTab } from './setup/shared';
 
 export type View = 'dashboard' | 'flow' | 'schedule' | 'org' | 'setup';
 
@@ -45,9 +47,18 @@ export interface AppState {
    * confirm the import. Not persisted.
    */
   lastImport: { id: string; name: string } | null;
+  /** The section of Setup that is open. Kept while the app is open; not persisted. */
+  setupTab: SetupTab;
 
   setView: (view: View) => void;
   setActive: (id: string) => void;
+  setSetupTab: (tab: SetupTab) => void;
+  /**
+   * Go to where the active scenario's first problem is: the Setup section it
+   * is in, or the Organization view. Errors come before warnings. Without a
+   * problem that names a place, Setup opens on the section it was last on.
+   */
+  openProblem: () => void;
   /**
    * Replace a scenario with `recipe(current)`. The recipe must not mutate its
    * argument. Returning the same object is a no-op. Pass `coalesceKey` for
@@ -155,9 +166,9 @@ function save(state: AppState): void {
 
 let lastEdit: { id: string; key: string; at: number } | null = null;
 
-function freshState(): Pick<AppState, 'scenarios' | 'activeId' | 'view' | 'history' | 'lastImport'> {
+function freshState(): Pick<AppState, 'scenarios' | 'activeId' | 'view' | 'history' | 'lastImport' | 'setupTab'> {
   const scenarios = initialScenarios();
-  return { scenarios, activeId: scenarios[0]?.id ?? '', view: 'flow', history: {}, lastImport: null };
+  return { scenarios, activeId: scenarios[0]?.id ?? '', view: 'flow', history: {}, lastImport: null, setupTab: 'project' };
 }
 
 /** `name`, or `name (2)`, `name (3)`… if a scenario other than `exceptId` already has it. */
@@ -315,6 +326,28 @@ export function scenarioFamilies(scenarios: readonly Scenario[]): { key: string;
   return [...groups].map(([key, variants]) => ({ key, variants }));
 }
 
+/**
+ * Where the first problem of a scenario is: a Setup section, 'org' for the
+ * Organization view, or null when nothing is wrong (or no problem names a
+ * place). Errors come before warnings.
+ */
+export function problemTarget(scenario: Scenario): SetupTab | 'org' | null {
+  let issues: ReturnType<typeof validateScenario>;
+  try {
+    issues = validateScenario(scenario);
+  } catch {
+    return null;
+  }
+  for (const level of ['error', 'warning'] as const) {
+    for (const issue of issues) {
+      if (issue.level !== level) continue;
+      const where = locateIssue(issue.path);
+      if (where) return where.tab;
+    }
+  }
+  return null;
+}
+
 /** "Matrix copy (2)" → "Matrix", so copies of copies do not pile up suffixes. */
 function copyBaseName(name: string): string {
   return name.replace(/( copy)?( \(\d+\))?$/, '').trim() || name;
@@ -322,7 +355,7 @@ function copyBaseName(name: string): string {
 
 export const useAppStore = create<AppState>((set, get) => {
   const loaded = load();
-  const start = loaded ? { ...loaded, history: {}, lastImport: null } : freshState();
+  const start = loaded ? { ...loaded, history: {}, lastImport: null, setupTab: 'project' as SetupTab } : freshState();
 
   return {
     ...start,
@@ -331,6 +364,16 @@ export const useAppStore = create<AppState>((set, get) => {
 
     setActive: (id) => {
       if (get().scenarios.some((s) => s.id === id)) set({ activeId: id, lastImport: null });
+    },
+
+    setSetupTab: (setupTab) => set({ setupTab }),
+
+    openProblem: () => {
+      const state = get();
+      const active = state.scenarios.find((s) => s.id === state.activeId);
+      const target = active ? problemTarget(active) : null;
+      if (target === 'org') set({ view: 'org', lastImport: null });
+      else set({ view: 'setup', setupTab: target ?? state.setupTab, lastImport: null });
     },
 
     updateScenario: (id, recipe, coalesceKey) => {
@@ -463,6 +506,8 @@ export const useAppStore = create<AppState>((set, get) => {
         scenarios: [...state.scenarios, scenario],
         activeId: scenario.id,
         lastImport: { id: scenario.id, name: scenario.name },
+        // Setup confirms the import on Import / export.
+        setupTab: 'io',
       });
       return { ok: true, id: scenario.id };
     },

@@ -32,7 +32,7 @@ saved in the browser's local storage.
 
 - `src/engine`: deterministic, seeded simulation, scoring and batch statistics (no browser APIs)
 - `src/model`: sample scenario, organization presets, validation
-- `src/ui`: React views (flow map, organization, setup, results)
+- `src/ui`: React views (dashboard, flow map, schedule, organization, setup, results)
 
 ## Not built yet
 

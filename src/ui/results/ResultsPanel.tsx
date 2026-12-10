@@ -84,7 +84,7 @@ export function ResultsPanel() {
           </button>
         ) : (
           <p className="res-note">
-            This scenario has no other variants. Duplicate it in the Variants menu to change something and compare.
+            This scenario has no other variants. Duplicate it under Scenarios in the sidebar to change something and compare.
           </p>
         )}
 

@@ -16,6 +16,9 @@ const ZOOM_MAX = 2;
 /** Line height of the code pane in pixels; the gutter and the caret scrolling rely on it. */
 const LINE = 20;
 
+/** Left padding of the text box in px; the same number as `.pt-text` in setup.css. */
+const TEXT_PAD_LEFT = 12;
+
 /** 1-based line and column of a position in a text. */
 export function lineColumn(text: string, offset: number): { line: number; column: number } {
   const before = text.slice(0, Math.max(0, offset));
@@ -153,7 +156,13 @@ export function ProcessTextEditor({
   };
 
   const syncGutter = () => {
-    if (gutter.current && area.current) gutter.current.style.transform = `translateY(${-area.current.scrollTop}px)`;
+    const el = area.current;
+    if (!el) return;
+    // The browser brings the caret back into view by the smallest scroll, which
+    // stops with the left padding scrolled away and the first character of
+    // every line against the edge. Never rest inside the padding.
+    if (el.scrollLeft > 0 && el.scrollLeft <= TEXT_PAD_LEFT) el.scrollLeft = 0;
+    if (gutter.current) gutter.current.style.transform = `translateY(${-el.scrollTop}px)`;
   };
 
   useEffect(() => {

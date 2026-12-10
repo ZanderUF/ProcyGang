@@ -7,6 +7,6 @@ export type { DistributionFieldProps } from './DistributionField';
 export { Tag } from './Tag';
 export type { TagProps } from './Tag';
 export { distMean, convertDistribution, distributionProblem, formatNumber, plural } from './distribution';
-export { PEAK_LOAD_LABEL, PEAK_LOAD_HINT, deadlineLabel, deadlineLabelShort, weekOfDay } from './labels';
-export { ScrollArea, hiddenSides } from './ScrollArea';
+export { PEAK_LOAD_LABEL, PEAK_LOAD_HINT, deadlineLabel, deadlineLabelShort, structureLabel, weekOfDay } from './labels';
+export { ScrollArea, hiddenSides, watchOverflow } from './ScrollArea';
 export type { ScrollAreaProps, HiddenSides } from './ScrollArea';

@@ -39,7 +39,7 @@
 .btn:hover:not(:disabled) { border-color: var(--line); background: var(--ground); }
 .btn:disabled { color: var(--line); cursor: not-allowed; background: var(--ground); }
 .btn-small { height: 32px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
-.btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+.btn-primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); font-weight: 600; }
 .btn-primary:hover:not(:disabled) { background: var(--ink-soft); border-color: var(--ink-soft); }
 .btn-danger { color: var(--alert); }
 .btn-danger:hover:not(:disabled) { border-color: var(--alert); background: var(--panel); }
@@ -155,10 +155,10 @@
   border-radius: 12px;
   border: 1px solid var(--ink);
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font: 500 11px/22px var(--font-sans);
   white-space: nowrap;
-  box-shadow: 0 1px 4px rgba(23, 33, 43, 0.3);
+  box-shadow: 0 1px 4px var(--shadow-strong);
 }
 .scroll-cue:hover { background: var(--ink-soft); }
 .scroll-cue-right { right: 6px; top: 6px; }
@@ -177,7 +177,7 @@
   pointer-events: none;
   opacity: 0;
 }
-.scroll-area::before { left: 0; background: linear-gradient(to right, rgba(23, 33, 43, 0.18), transparent); }
-.scroll-area::after { right: 0; background: linear-gradient(to left, rgba(23, 33, 43, 0.18), transparent); }
+.scroll-area::before { left: 0; background: linear-gradient(to right, var(--shadow-soft), transparent); }
+.scroll-area::after { right: 0; background: linear-gradient(to left, var(--shadow-soft), transparent); }
 .scroll-area:has(> .scroll-cue-left)::before { opacity: 1; }
 .scroll-area:has(> .scroll-cue-right)::after { opacity: 1; }

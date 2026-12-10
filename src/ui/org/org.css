@@ -13,6 +13,11 @@
   overflow-y: auto;
 }
 .org-rail-group { display: flex; flex-direction: column; gap: 8px; }
+/* With the app sidebar open next to it, the rail gives room back: the variants are listed there. */
+[data-side='open'] .org-saved { display: none; }
+@media (max-width: 1499px) {
+  [data-side='open'] .org-rail { flex-basis: 172px; width: 172px; padding: 24px 10px; }
+}
 .preset-btn {
   text-align: left;
   padding: 10px 12px;
@@ -24,8 +29,8 @@
 }
 .preset-btn span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
 .preset-btn:hover { border-color: var(--line); }
-.preset-btn[aria-pressed='true'] { background: var(--ink); color: #fff; border-color: var(--ink); }
-.preset-btn[aria-pressed='true'] span { color: var(--border); }
+.preset-btn[aria-pressed='true'] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.preset-btn[aria-pressed='true'] span { color: var(--on-ink-soft); }
 .rail-note { font-size: 12px; line-height: 16px; color: var(--muted); }
 .rail-confirm {
   display: flex;
@@ -94,8 +99,8 @@
 .gbox small { font-family: var(--font-mono); font-size: 11px; line-height: 15px; font-weight: 400; color: var(--muted); }
 .gbox:hover { border-color: var(--line); }
 .gbox-root { border: 2px solid var(--ink); }
-.gbox-dark { background: var(--ink); color: #fff; border-color: var(--ink); min-height: 64px; }
-.gbox-dark small { color: var(--border); }
+.gbox-dark { background: var(--ink); color: var(--on-ink); border-color: var(--ink); min-height: 64px; }
+.gbox-dark small { color: var(--on-ink-soft); }
 .gbox-plain { background: transparent; border: 1px dashed var(--line); font-weight: 500; }
 .gbox[aria-pressed='true'], .pill[aria-pressed='true'] { outline: 2px solid var(--select); outline-offset: 3px; }
 
@@ -134,10 +139,10 @@
   border-radius: 22px;
   font-size: 12px;
   line-height: 16px;
-  color: #5b2a91;
+  color: var(--select-text);
   text-align: center;
 }
-.drop-over { background: #f1e9f9; }
+.drop-over { background: var(--select-tint); }
 
 /* Matrix */
 .matrix {

@@ -2,8 +2,8 @@
  * Number formatting for the results panel. Time is in working days, five per
  * week; day 0 is in week 1.
  */
-import type { MetricKey, OrgPreset } from '../../engine';
-import { deadlineLabel, deadlineLabelShort } from '../components/labels';
+import type { MetricKey } from '../../engine';
+import { deadlineLabel, deadlineLabelShort, structureLabel } from '../components/labels';
 
 export const NO_VALUE = '–';
 
@@ -37,18 +37,8 @@ function countNoun(key: PanelMetricKey): [string, string] {
   return ['defect', 'defects'];
 }
 
-const PRESET_LABELS: Record<OrgPreset, string> = {
-  product: 'Product team',
-  functional: 'Functional',
-  matrix: 'Matrix',
-  hybrid: 'Hybrid',
-  custom: 'Custom',
-};
-
-/** Name of an organization preset, worded like the preset buttons in the Organization view. */
-export function presetLabel(preset: string): string {
-  return (PRESET_LABELS as Record<string, string>)[preset] ?? preset;
-}
+/** Name of an organization preset: the shared `structureLabel`, kept under this name for the results code. */
+export const presetLabel = structureLabel;
 
 /** Week number a day falls in: days 0–4 are week 1. */
 export function weekOf(day: number): number {

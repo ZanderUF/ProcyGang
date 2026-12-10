@@ -26,3 +26,30 @@ export function weekOf(day: number): number {
 }
 
 export type SetupTab = 'project' | 'deliverables' | 'processes' | 'milestones' | 'rules' | 'scorecard' | 'io';
+
+/** Which part of the app an issue's path points at. */
+export function locateIssue(
+  path: string | undefined,
+): { tab: SetupTab | 'org'; label: string; processId?: string; stageId?: string } | null {
+  if (!path) return null;
+  const [head, id, sub, subId] = path.split('.');
+  switch (head) {
+    case 'processes':
+      return { tab: 'processes', label: 'Processes', processId: id, stageId: sub === 'stages' ? subId : undefined };
+    case 'deliverables':
+      return { tab: 'deliverables', label: 'Deliverables' };
+    case 'milestones':
+      return { tab: 'milestones', label: 'Milestones' };
+    case 'rules':
+      return { tab: 'rules', label: 'Rules' };
+    case 'scorecard':
+      return { tab: 'scorecard', label: 'Scorecard' };
+    case 'project':
+    case 'seed':
+      return { tab: 'project', label: 'Project' };
+    case 'org':
+      return { tab: 'org', label: 'Organization view' };
+    default:
+      return null;
+  }
+}

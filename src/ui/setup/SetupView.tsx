@@ -11,45 +11,20 @@ import { ProjectEditor } from './ProjectEditor';
 import { RulesEditor } from './RulesEditor';
 import { ScorecardEditor } from './ScorecardEditor';
 import { addFirstPrototype, needsFirstPrototype } from './setupEdits';
+import { locateIssue } from './shared';
 import type { SetupTab } from './shared';
 import './setup.css';
 
-/** Which part of the app an issue's path points at. */
-function locate(
-  path: string | undefined,
-): { tab: SetupTab | 'org'; label: string; processId?: string; stageId?: string } | null {
-  if (!path) return null;
-  const [head, id, sub, subId] = path.split('.');
-  switch (head) {
-    case 'processes':
-      return { tab: 'processes', label: 'Processes', processId: id, stageId: sub === 'stages' ? subId : undefined };
-    case 'deliverables':
-      return { tab: 'deliverables', label: 'Deliverables' };
-    case 'milestones':
-      return { tab: 'milestones', label: 'Milestones' };
-    case 'rules':
-      return { tab: 'rules', label: 'Rules' };
-    case 'scorecard':
-      return { tab: 'scorecard', label: 'Scorecard' };
-    case 'project':
-    case 'seed':
-      return { tab: 'project', label: 'Project' };
-    case 'org':
-      return { tab: 'org', label: 'Organization view' };
-    default:
-      return null;
-  }
-}
+const locate = locateIssue;
 
 export function SetupView() {
   const scenario = useActiveScenario();
   const update = useUpdateActive();
   const setView = useAppStore((s) => s.setView);
-  // This view is remounted when the active scenario changes. After an import
-  // (which makes the imported scenario active) it reopens on Import / export,
-  // where the import is confirmed.
-  const justImported = useAppStore((s) => s.lastImport?.id === scenario.id);
-  const [tab, setTab] = useState<SetupTab>(justImported ? 'io' : 'project');
+  // The open section lives in the app store, so other views can open Setup
+  // where a problem is. After an import the store puts it on Import / export.
+  const tab = useAppStore((s) => s.setupTab);
+  const setTab = useAppStore((s) => s.setSetupTab);
   const [processId, setProcessId] = useState<string | null>(null);
   const [stageId, setStageId] = useState<string | null>(null);
   const [processMode, setProcessMode] = useState<ProcessMode>('form');

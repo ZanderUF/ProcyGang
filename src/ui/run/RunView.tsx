@@ -70,7 +70,7 @@ function isFormTarget(target: EventTarget | null): boolean {
 
 export function RunView() {
   const scenario = useActiveScenario();
-  const setView = useAppStore((s) => s.setView);
+  const openProblem = useAppStore((s) => s.openProblem);
   const seedOverride = useRunStore((s) => s.seed);
   const seed = seedOverride ?? scenario.seed;
   const overlay = useRunStore((s) => s.overlay);
@@ -323,7 +323,7 @@ export function RunView() {
               <p>{outcome.error ?? 'The simulation did not return a result.'}</p>
             )}
             <p>Fix it in Setup, where every problem is listed next to the field that causes it.</p>
-            <button type="button" className="btn btn-primary" onClick={() => setView('setup')}>
+            <button type="button" className="btn btn-primary" onClick={() => openProblem()}>
               Open Setup
             </button>
           </div>

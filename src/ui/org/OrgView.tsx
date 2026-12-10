@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrgPreset } from '../../engine/types';
 import { structureStats, validateScenario } from '../../model';
 import type { PresetName } from '../../model';
-import { ScrollArea, formatNumber } from '../components';
+import { ScrollArea, formatNumber, structureLabel } from '../components';
 import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { EffectsPanel, GroupPanel, PersonPanel } from './OrgPanels';
 import { MatrixChart, TreeChart } from './StructureChart';
@@ -12,27 +12,22 @@ import { addGroup, addPerson, movePerson, usesMatrixLayout } from './orgEdits';
 import { approvalSummary, countNoun } from './orgStats';
 import './org.css';
 
-const PRESETS: { id: PresetName; label: string; sub: string }[] = [
-  { id: 'product', label: 'Product team', sub: 'One dedicated team per project' },
-  { id: 'functional', label: 'Functional hierarchy', sub: 'Grouped by discipline' },
-  { id: 'matrix', label: 'Matrix', sub: 'Function and project leads' },
-  { id: 'hybrid', label: 'Hybrid', sub: 'Dedicated core, shared specialists' },
-];
+const PRESETS: { id: PresetName; label: string; sub: string }[] = (
+  [
+    ['product', 'One dedicated team per project'],
+    ['functional', 'A hierarchy grouped by discipline'],
+    ['matrix', 'Function and project leads'],
+    ['hybrid', 'Dedicated core, shared specialists'],
+  ] as const
+).map(([id, sub]) => ({ id, label: structureLabel(id), sub }));
 
-const TITLES: Record<OrgPreset, string> = {
-  product: 'Product team: one dedicated team',
-  functional: 'Functional hierarchy: grouped by discipline',
-  matrix: 'Matrix: functions across, projects down',
-  hybrid: 'Hybrid: dedicated core, shared specialists',
-  custom: 'Custom structure',
-};
-
-const SHORT: Record<OrgPreset, string> = {
-  product: 'product team',
-  functional: 'functional',
-  matrix: 'matrix',
-  hybrid: 'hybrid',
-  custom: 'custom structure',
+/** What follows the structure's name in the heading of the chart. */
+const TITLE_TAIL: Record<OrgPreset, string> = {
+  product: 'one dedicated team',
+  functional: 'a hierarchy grouped by discipline',
+  matrix: 'functions across, projects down',
+  hybrid: 'dedicated core, shared specialists',
+  custom: 'edited by hand',
 };
 
 export function OrgView() {
@@ -190,7 +185,8 @@ export function OrgView() {
             </div>
           ) : null}
         </div>
-        <div className="org-rail-group">
+        {/* The open sidebar lists the same variants with the same scores. */}
+        <div className="org-rail-group org-saved">
           <h2 className="section-title">Saved structures</h2>
           <div>
             {scenarios.map((s) => {
@@ -208,7 +204,7 @@ export function OrgView() {
                   <span className="saved-name">
                     {s.name}
                     {s.id === scenario.id ? ' (editing)' : ''}
-                    <small>{SHORT[s.org.preset]}</small>
+                    <small>{structureLabel(s.org.preset)}</small>
                   </span>
                   {score === null ? (
                     <span className="mono saved-none" title="No batch has been run for this variant yet">
@@ -240,14 +236,16 @@ export function OrgView() {
           </div>
           <div className="rail-note">
             Score from the last batch of each: – means not run yet, * means edited since. Run a batch from the top bar.
-            Add or duplicate variants in the Variants menu.
+            Add or duplicate variants under Scenarios in the sidebar.
           </div>
         </div>
       </aside>
 
       <section className="org-centre" aria-label="Organization structure">
         <div className="org-head">
-          <h2>{TITLES[org.preset]}</h2>
+          <h2>
+            {structureLabel(org.preset)}: {TITLE_TAIL[org.preset]}
+          </h2>
           <button type="button" className="btn" onClick={onAddGroup} disabled={!root}>
             Add group
           </button>

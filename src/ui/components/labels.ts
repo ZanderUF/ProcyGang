@@ -3,6 +3,24 @@
  * setup editors, the organization view and the results import it.
  */
 
+/**
+ * Name of an organization structure, the same wherever a variant is listed:
+ * the sidebar, the Organization view, the dashboard and the comparison. It is
+ * always read from the organization's current `preset` (hand edits make it
+ * 'custom'), never from the variant's name or a stored result.
+ */
+const STRUCTURE_LABELS: Record<string, string> = {
+  product: 'Product team',
+  functional: 'Functional',
+  matrix: 'Matrix',
+  hybrid: 'Hybrid',
+  custom: 'Custom',
+};
+
+export function structureLabel(preset: string): string {
+  return STRUCTURE_LABELS[preset] ?? preset;
+}
+
 /** Name of the `peakUtilization` metric, wherever it is offered or shown. */
 export const PEAK_LOAD_LABEL = 'Peak four-week load';
 
