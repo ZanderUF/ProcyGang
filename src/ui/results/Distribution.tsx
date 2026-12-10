@@ -66,9 +66,16 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
 
   const groups = ['Milestones', 'Project'] as const;
   const markers = chart?.markers ?? [];
-  // Tick labels are only drawn when the ticks are far enough apart not to collide.
-  const gaps = markers.slice(1).map((m, i) => m.x - (markers[i]?.x ?? 0));
-  const labelTicks = gaps.every((g) => g >= 0.1);
+  // Tick labels that would collide drop to a lower row.
+  const TICK_CLEARANCE = 0.085;
+  const tickRows: number[] = [];
+  markers.forEach((m, i) => {
+    let row = 0;
+    while (markers.some((other, j) => j < i && tickRows[j] === row && Math.abs(other.x - m.x) < TICK_CLEARANCE)) row++;
+    tickRows.push(row);
+  });
+  const tickRowCount = Math.max(0, ...tickRows.map((r) => r + 1));
+  const barLabels = chart?.discrete === true && bars.length <= 16;
 
   return (
     <section className="res-section" aria-labelledby="res-dist-title">
@@ -175,17 +182,35 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
               <span className="res-target-line" style={{ left: pct(chart.targetX) }} aria-hidden="true" />
             ) : null}
           </div>
-          <div className={`res-ticks ${labelTicks ? 'has-labels' : ''}`} aria-hidden="true">
-            {markers.map((m) => (
+          <div className="res-ticks" style={{ height: 8 + tickRowCount * 13 }} aria-hidden="true">
+            {markers.map((m, i) => (
               <span key={m.label} className="res-tick" style={{ left: pct(m.x) }}>
-                {labelTicks ? <span className="res-tick-label">{m.label}</span> : null}
+                <span
+                  className="res-tick-label"
+                  style={{
+                    top: 7 + (tickRows[i] ?? 0) * 13,
+                    transform: `translateX(${m.x < 0.04 ? '0' : m.x > 0.96 ? '-100%' : '-50%'})`,
+                  }}
+                >
+                  {m.label}
+                </span>
               </span>
             ))}
           </div>
-          <div className="res-axis">
-            <span>{formatMetricShort(metric, chart.axisFrom)}</span>
-            <span>{formatMetricShort(metric, chart.axisTo)}</span>
-          </div>
+          {barLabels ? (
+            <div className="res-bar-labels" aria-hidden="true">
+              {bars.map((bar, i) => (
+                <span key={i} style={{ left: pct((bar.x0 + bar.x1) / 2) }}>
+                  {formatMetricShort(metric, bar.from)}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="res-axis">
+              <span>{formatMetricShort(metric, chart.axisFrom)}</span>
+              <span>{formatMetricShort(metric, chart.axisTo)}</span>
+            </div>
+          )}
           <p className="res-readout" aria-live="off">
             {hovered ? (
               <>
@@ -200,7 +225,6 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
                     {m.label} <b>{formatMetricShort(metric, m.value)}</b>
                   </span>
                 ))}
-                {labelTicks ? '' : ' (ticks under the chart, left to right)'}
               </>
             )}
           </p>

@@ -112,7 +112,10 @@ export function formatRange(key: MetricKey, from: number, to: number): string {
   switch (metricUnit(key)) {
     case 'days': {
       const digits = to - from < 1 ? 1 : 0;
-      return `day ${trimmed(from, digits)}–${trimmed(to, digits)} (${formatWeek(from)})`;
+      // The range is [from, to): its last week is the one just before `to`.
+      const lastWeek = weekOf(Math.max(from, to - 1e-9));
+      const weeks = lastWeek > weekOf(from) ? `${formatWeek(from)}–${lastWeek}` : formatWeek(from);
+      return `day ${trimmed(from, digits)}–${trimmed(to, digits)} (${weeks})`;
     }
     case 'cost':
       return `${formatCost(from)}–${formatCost(to)}`;

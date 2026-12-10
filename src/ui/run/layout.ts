@@ -11,20 +11,20 @@
 import type { ProcessFlow, Scenario, Stage } from '../../engine';
 import { stageKey, usedProcesses } from './runData';
 
-export const ST_W = 116;
-export const ST_H = 56;
-export const COL_GAP = 36;
+export const ST_W = 136;
+export const ST_H = 54;
+export const COL_GAP = 28;
 export const PITCH = ST_W + COL_GAP;
 export const SIDE_TRAY_W = 56;
 export const LANE_PAD_X = 20;
-export const CORRIDOR = 28;
+export const CORRIDOR = 24;
 export const TOKEN = 14;
 export const TOKEN_PITCH = 20;
-const HEADER_H = 18;
-const LANE_PAD_TOP = 8;
-const LANE_PAD_BOTTOM = 10;
+const HEADER_H = 16;
+const LANE_PAD_TOP = 6;
+const LANE_PAD_BOTTOM = 8;
 const ARC_LEVEL_H = 18;
-const TRAY_GAP = 8;
+const TRAY_GAP = 6;
 const CHIP_H = 22;
 const CHIP_GAP = 6;
 const SIDE_CAPTION_H = 18;
@@ -95,7 +95,10 @@ export interface DepLine {
   /** Short text drawn on the map, or null when there is no room for it. */
   label: string;
   labelX: number;
+  /** Vertical centre of the label. */
   labelY: number;
+  /** Estimated width of the label text. */
+  labelW: number;
   labelAnchor: 'start' | 'middle';
   /** False when the label would collide with another: then it only shows while the line is highlighted. */
   labelAlways: boolean;
@@ -115,7 +118,7 @@ export interface MapLayout {
 }
 
 function estimateTextWidth(text: string): number {
-  return text.length * 6.3 + 4;
+  return text.length * 5.9 + 4;
 }
 
 interface Bus {
@@ -212,7 +215,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
   processes.forEach((process, index) => {
     const buses = reworkBuses(process);
     const levels = buses.length === 0 ? 0 : Math.max(...buses.map((b) => b.level)) + 1;
-    const arcH = levels === 0 ? 6 : 28 + ARC_LEVEL_H * (levels - 1);
+    const arcH = levels === 0 ? 6 : 26 + ARC_LEVEL_H * (levels - 1);
     const itemCount = itemCounts.get(process.id) ?? 0;
     const trayRows = Math.min(2, Math.max(1, Math.ceil(itemCount / trayPerRow)));
     const trayH = trayRows * TOKEN + (trayRows - 1) * (TOKEN_PITCH - TOKEN);
@@ -267,7 +270,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
     for (const bus of buses) {
       const target = stations[bus.target];
       if (!target) continue;
-      const lineY = stationY - 12 - ARC_LEVEL_H * bus.level;
+      const lineY = stationY - 11 - ARC_LEVEL_H * bus.level;
       const farthest = Math.max(...bus.sources);
       for (const sourceCol of bus.sources) {
         const source = stations[sourceCol];
@@ -280,7 +283,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
           riser: `M ${srcX} ${stationY - 1} V ${lineY}`,
           bus: sourceCol === farthest ? `M ${srcX} ${lineY} H ${tgtX} V ${stationY - 7}` : null,
           labelX: selfLoop ? source.cx : srcX - 8,
-          labelY: lineY - 5,
+          labelY: lineY - 4,
           labelAnchor: selfLoop ? 'middle' : 'end',
           fromName: source.stage.name,
           toName: target.stage.name,
@@ -294,6 +297,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
 
   // Dependency lines, one per (upstream stage, blocked stage) pair.
   interface DepGroup {
+    key: string;
     up: StationBox;
     upLane: LaneLayout;
     down: StationBox;
@@ -301,10 +305,16 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
     upstreamIds: Set<string>;
     downstreamIds: Set<string>;
     upstreamFinished: boolean;
+    adjacent: boolean;
+    /** Column gap used on the way out of the upstream station / into the blocked one. Gap i is left of column i. */
+    outGap: number;
+    inGap: number;
+    /** Corridor i is above lane i; corridor (lane count) is below the last lane. */
+    corridor: number;
   }
   const deliverables = new Map(scenario.project.deliverables.map((d) => [d.id, d]));
   const laneOfProcess = new Map(lanes.map((l) => [l.process.id, l]));
-  const groups = new Map<string, DepGroup>();
+  const groupMap = new Map<string, DepGroup>();
   for (const d of scenario.project.deliverables) {
     const downLane = laneOfProcess.get(d.processId);
     if (!downLane) continue;
@@ -320,9 +330,10 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
         : downLane.stations[0];
       if (!up || !down) continue;
       const key = `${up.key}>${down.key}`;
-      let group = groups.get(key);
+      let group = groupMap.get(key);
       if (!group) {
         group = {
+          key,
           up,
           upLane,
           down,
@@ -330,27 +341,97 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
           upstreamIds: new Set(),
           downstreamIds: new Set(),
           upstreamFinished: !dep.upstreamStageId,
+          adjacent: upLane.index === downLane.index && down.col === up.col + 1,
+          outGap: up.col + 1,
+          inGap: down.col,
+          corridor: upLane.index < downLane.index ? downLane.index : downLane.index + 1,
         };
-        groups.set(key, group);
+        groupMap.set(key, group);
       }
       group.upstreamIds.add(upItem.id);
       group.downstreamIds.add(d.id);
     }
   }
+  const groups = [...groupMap.values()];
+  const routed = groups.filter((g) => !g.adjacent);
+
+  // Lines that share a source or a target may share a track (they read as one
+  // branching line); unrelated lines in the same channel or corridor get
+  // tracks of their own, spread around its centre.
+  function assignTracks(
+    usages: { slot: number; nets: string[] }[],
+    room: number,
+  ): Map<string, number> {
+    const parent = new Map<string, string>();
+    const find = (x: string): string => {
+      let r = x;
+      for (;;) {
+        const p = parent.get(r);
+        if (p === undefined || p === r) break;
+        r = p;
+      }
+      return r;
+    };
+    const idOf = (slot: number, net: string) => `${slot}|${net}`;
+    for (const u of usages) {
+      const first = u.nets[0];
+      if (first === undefined) continue;
+      for (const net of u.nets) {
+        const a = find(idOf(u.slot, first));
+        const b = find(idOf(u.slot, net));
+        if (!parent.has(a)) parent.set(a, a);
+        if (!parent.has(b)) parent.set(b, b);
+        if (a !== b) parent.set(b, a);
+      }
+    }
+    const rootsBySlot = new Map<number, string[]>();
+    for (const id of parent.keys()) {
+      const root = find(id);
+      const slot = Number(id.slice(0, id.indexOf('|')));
+      const list = rootsBySlot.get(slot) ?? [];
+      if (!list.includes(root)) list.push(root);
+      rootsBySlot.set(slot, list);
+    }
+    const offsets = new Map<string, number>();
+    for (const id of parent.keys()) {
+      const slot = Number(id.slice(0, id.indexOf('|')));
+      const roots = rootsBySlot.get(slot) ?? [];
+      const n = roots.length;
+      const step = n > 1 ? Math.min(6, room / (n - 1)) : 0;
+      offsets.set(id, (roots.indexOf(find(id)) - (n - 1) / 2) * step);
+    }
+    return offsets;
+  }
+
+  const channelUsages: { slot: number; nets: string[] }[] = [];
+  const corridorUsages: { slot: number; nets: string[] }[] = [];
+  for (const g of routed) {
+    const s = `s:${g.up.key}`;
+    const t = `t:${g.down.key}`;
+    if (g.outGap === g.inGap) channelUsages.push({ slot: g.outGap, nets: [s, t] });
+    else {
+      channelUsages.push({ slot: g.outGap, nets: [s] });
+      channelUsages.push({ slot: g.inGap, nets: [t] });
+    }
+    corridorUsages.push({ slot: g.corridor, nets: [s, t] });
+  }
+  const channelOffsets = assignTracks(channelUsages, COL_GAP - 12);
+  const corridorOffsets = assignTracks(corridorUsages, CORRIDOR - 8);
+  const gapX = (gap: number) => col0X + gap * PITCH - COL_GAP / 2;
+  const corridorBase = (index: number) => {
+    const lane = lanes[index];
+    if (lane) return lane.y - CORRIDOR / 2;
+    const lastLane = lanes[lanes.length - 1];
+    return lastLane ? lastLane.y + lastLane.h + CORRIDOR / 2 : 0;
+  };
 
   const deps: DepLine[] = [];
   const placedLabels: Rect[] = [];
-  let k = 0;
-  for (const [key, g] of groups) {
-    const track = k++;
-    const dx = ((track % 5) - 2) * 5;
-    const dy = ((track % 3) - 1) * 6;
+  for (const g of groups) {
     const x1 = g.up.x + ST_W;
     const y1 = g.up.y + ST_H - 11;
     const x2 = g.down.x;
     const y2 = g.down.y + 11;
-    const c1 = x1 + COL_GAP / 2 + dx;
-    const c2 = x2 - COL_GAP / 2 + dx;
 
     const upNames = [...g.upstreamIds].map((id) => deliverables.get(id)?.name ?? id);
     const downNames = [...g.downstreamIds].map((id) => deliverables.get(id)?.name ?? id);
@@ -362,73 +443,65 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
         ? upNames.length === 1 ? 'is finished' : 'are finished'
         : `${upNames.length === 1 ? 'has' : 'have'} completed ${g.up.stage.name}`);
 
-    let d: string;
-    let corridorY: number;
-    let adjacent = false;
-    if (g.upLane.index === g.downLane.index && g.down.col === g.up.col + 1) {
+    if (g.adjacent) {
       // Next station in the same lane: a short direct link under the flow arrow.
-      adjacent = true;
-      corridorY = y1;
-      d = `M ${x1 + 2} ${y1} H ${x2 - 6}`;
-    } else {
-      corridorY =
-        g.upLane.index < g.downLane.index
-          ? g.downLane.y - CORRIDOR / 2 + dy
-          : g.downLane.y + g.downLane.h + CORRIDOR / 2 + dy;
-      d = `M ${x1 + 2} ${y1} H ${c1} V ${corridorY} H ${c2} V ${y2} H ${x2 - 6}`;
+      deps.push({
+        key: g.key,
+        d: `M ${x1 + 2} ${y1} H ${x2 - 7}`,
+        label: '',
+        labelX: 0,
+        labelY: 0,
+        labelW: 0,
+        labelAnchor: 'middle',
+        labelAlways: false,
+        title,
+        upstreamIds: [...g.upstreamIds],
+        downstreamIds: [...g.downstreamIds],
+      });
+      continue;
     }
 
-    // Label: in the corridor, on the horizontal run when it is long enough,
-    // otherwise beside the vertical line.
+    const c1 = gapX(g.outGap) + (channelOffsets.get(`${g.outGap}|s:${g.up.key}`) ?? 0);
+    const c2 = gapX(g.inGap) + (channelOffsets.get(`${g.inGap}|t:${g.down.key}`) ?? 0);
+    const corridorY = corridorBase(g.corridor) + (corridorOffsets.get(`${g.corridor}|s:${g.up.key}`) ?? 0);
+    const d = `M ${x1 + 2} ${y1} H ${c1} V ${corridorY} H ${c2} V ${y2} H ${x2 - 7}`;
+
+    // Label: on the line's run in the corridor when that is long enough,
+    // otherwise beside the vertical line where it crosses the corridor.
     const textW = estimateTextWidth(label);
-    let labelX = 0;
-    let labelY = corridorY - 5;
-    let labelAnchor: 'start' | 'middle' = 'middle';
-    let labelAlways = false;
-    if (!adjacent) {
-      const lo = Math.min(c1, c2);
-      const hi = Math.max(c1, c2);
-      const candidates: { x: number; anchor: 'start' | 'middle' }[] = [];
-      if (hi - lo >= textW + 16) {
-        for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) {
-          const cx = lo + (hi - lo) * f;
-          if (cx - textW / 2 >= lo + 6 && cx + textW / 2 <= hi - 6) candidates.push({ x: cx, anchor: 'middle' });
-        }
+    const lo = Math.min(c1, c2);
+    const hi = Math.max(c1, c2);
+    const candidates: { x: number; anchor: 'start' | 'middle' }[] = [];
+    if (hi - lo >= textW + 20) {
+      for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        const cx = lo + (hi - lo) * f;
+        if (cx - textW / 2 >= lo + 8 && cx + textW / 2 <= hi - 8) candidates.push({ x: cx, anchor: 'middle' });
       }
-      candidates.push({ x: Math.max(c1, c2) + 7, anchor: 'start' });
-      candidates.push({ x: Math.min(c1, c2) + 7, anchor: 'start' });
-      const rectOf = (c: { x: number; anchor: 'start' | 'middle' }): Rect => ({
-        x: c.anchor === 'middle' ? c.x - textW / 2 : c.x,
-        y: labelY - 11,
-        w: textW,
-        h: 14,
-      });
-      const free = candidates.find((c) => {
-        const r = rectOf(c);
-        return r.x + r.w <= width - 4 && !placedLabels.some((p) => overlaps(p, r));
-      });
-      const chosen = free ?? candidates[0];
-      if (chosen) {
-        labelX = chosen.x;
-        labelAnchor = chosen.anchor;
-        if (free) {
-          labelAlways = true;
-          placedLabels.push(rectOf(free));
-        }
-      }
-    } else {
-      labelX = (x1 + x2) / 2;
-      labelY = y1 + 14;
     }
+    candidates.push({ x: hi + 8, anchor: 'start' });
+    candidates.push({ x: lo + 8, anchor: 'start' });
+    const rectOf = (c: { x: number; anchor: 'start' | 'middle' }): Rect => ({
+      x: (c.anchor === 'middle' ? c.x - textW / 2 : c.x) - 3,
+      y: corridorY - 7,
+      w: textW + 6,
+      h: 14,
+    });
+    const free = candidates.find((c) => {
+      const r = rectOf(c);
+      return r.x + r.w <= width - 4 && !placedLabels.some((p) => overlaps(p, r));
+    });
+    const chosen = free ?? candidates[0] ?? { x: lo, anchor: 'start' as const };
+    if (free) placedLabels.push(rectOf(free));
 
     deps.push({
-      key,
+      key: g.key,
       d,
-      label: adjacent ? '' : label,
-      labelX,
-      labelY,
-      labelAnchor,
-      labelAlways,
+      label,
+      labelX: chosen.x,
+      labelY: corridorY,
+      labelW: textW,
+      labelAnchor: chosen.anchor,
+      labelAlways: free !== undefined,
       title,
       upstreamIds: [...g.upstreamIds],
       downstreamIds: [...g.downstreamIds],

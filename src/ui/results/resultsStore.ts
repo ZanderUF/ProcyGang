@@ -8,7 +8,7 @@
  */
 import { create } from 'zustand';
 import { aggregateBatch } from '../../engine/batch';
-import type { BatchResult, MetricStats, Scenario } from '../../engine/types';
+import type { BatchResult, MetricKey, MetricStats, Scenario } from '../../engine/types';
 import { validateScenario } from '../../model';
 import { useAppStore } from '../store';
 import { startBatch } from './batchRunner';
@@ -43,6 +43,13 @@ export interface ResultsState {
   error: string | null;
   /** Scenario the error belongs to. */
   errorId: string | null;
+
+  /** Runs per batch chosen in the panel. */
+  batchSize: number;
+  /** Metric chosen for the distribution; null = the scenario's default. */
+  metric: MetricKey | null;
+  setBatchSize: (n: number) => void;
+  setMetric: (metric: MetricKey | null) => void;
 
   /** Run a batch of `n` for one scenario. Ignored while another batch is running. */
   runBatch: (scenarioId: string, n: number) => void;
@@ -157,6 +164,10 @@ export const useResultsStore = create<ResultsState>((set, get) => {
     queue: { index: 0, total: 0 },
     error: null,
     errorId: null,
+    batchSize: 1000,
+    metric: null,
+    setBatchSize: (batchSize) => set({ batchSize }),
+    setMetric: (metric) => set({ metric }),
 
     runBatch: (scenarioId, n) => {
       if (get().status === 'running') return;
