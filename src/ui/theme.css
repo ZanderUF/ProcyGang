@@ -1,0 +1,37 @@
+/* Design tokens, taken from the approved mockups in docs/design/. Style everything through these. */
+:root {
+  --ground: #eef1ee;
+  --panel: #ffffff;
+  --ink: #17212b;
+  --ink-soft: #2c3844;
+  --muted: #55606b;
+  --line: #6b7680;
+  --border: #c9d0d6;
+  --border-soft: #d5dbd7;
+  --track: #e3e7e4;
+  --band: #e1e7e3;
+  --hw: #c2541d; /* hardware items */
+  --hw-tint: #f8ede4;
+  --hw-text: #8a3a12;
+  --sw: #2458c6; /* digital items */
+  --sw-tint: #e6edfa;
+  --sw-text: #1b438f;
+  --alert: #b3261e; /* bottleneck, overload */
+  --select: #7a3eb8; /* selection, presence */
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius: 10px;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+}
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
