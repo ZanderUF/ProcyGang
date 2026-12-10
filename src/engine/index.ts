@@ -4,7 +4,7 @@ export * from './org';
 export { createRng } from './rng';
 export type { Rng } from './rng';
 export { sample, distributionMean } from './distributions';
-export { simulate, toSummary } from './simulate';
+export { simulate, toSummary, LOAD_WINDOW_DAYS, DEFAULT_GATE_VARIABILITY, DEFAULT_REWORK_EFFORT_FACTOR } from './simulate';
 export { snapshotAt } from './snapshot';
 export { metricValue, scoreValues, scoreSummary } from './score';
 export { runBatch, aggregateBatch } from './batch';

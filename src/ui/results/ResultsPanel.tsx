@@ -3,13 +3,13 @@
  * their score, distributions, odds, team load, waits and variant comparison.
  */
 import { useMemo } from 'react';
-import type { MetricKey } from '../../engine/types';
 import { useActiveScenario, useAppStore } from '../store';
-import { CompareSection } from './Compare';
+import { CompareSection, CompareSummary } from './Compare';
 import { Distribution } from './Distribution';
 import { formatDuration, formatInt } from './format';
-import { defaultMetric, metricOptions, scenarioFingerprint } from './logic';
-import { useResultsStore } from './resultsStore';
+import type { PanelMetricKey } from './format';
+import { defaultMetric, metricOptions } from './logic';
+import { isStale, useResultsStore } from './resultsStore';
 import { ExportSection, LoadSection, OddsSection, OpenRunSection, ScoreSection, WaitsSection } from './sections';
 import './results.css';
 
@@ -32,10 +32,9 @@ export function ResultsPanel() {
   const runAll = useResultsStore((s) => s.runAll);
   const cancel = useResultsStore((s) => s.cancel);
 
-  const fingerprint = useMemo(() => scenarioFingerprint(scenario), [scenario]);
-  const stale = entry !== undefined && entry.fingerprint !== fingerprint;
+  const stale = useMemo(() => entry !== undefined && isStale(entry, scenario), [entry, scenario]);
 
-  const metric: MetricKey = useMemo(() => {
+  const metric: PanelMetricKey = useMemo(() => {
     const available = metricOptions(scenario).some((o) => o.key === chosenMetric);
     return chosenMetric !== null && available ? chosenMetric : defaultMetric(scenario);
   }, [scenario, chosenMetric]);
@@ -126,11 +125,17 @@ export function ResultsPanel() {
 
         <p className="res-note" role="status">
           {entry && !running
-            ? `Last batch: ${formatInt(entry.result.n)} runs in ${formatDuration(entry.durationMs)}, seeds ${
-                entry.result.baseSeed
-              }–${entry.result.baseSeed + Math.max(0, entry.result.n - 1)}${
-                entry.usedWorker ? '' : ' (ran in the page: no background worker available)'
-              }.`
+            ? `${entry.restored ? 'Restored from your last session' : 'Last batch'}: ${formatInt(
+                entry.result.n,
+              )} runs in ${formatDuration(entry.durationMs)}, seeds ${entry.result.baseSeed}–${
+                entry.result.baseSeed + Math.max(0, entry.result.n - 1)
+              }${entry.usedWorker ? '' : ' (ran in the page: no background worker available)'}.${
+                entry.restored ? ' Re-run it to open single runs or to change how it is scored.' : ''
+              }${
+                !stale && entry.result.baseSeed !== scenario.seed
+                  ? ` The scenario’s seed (${scenario.seed}) is too large to count up from, so the batch used these seeds instead.`
+                  : ''
+              }`
             : ''}
         </p>
       </section>
@@ -138,6 +143,7 @@ export function ResultsPanel() {
       {entry ? (
         <>
           <ScoreSection scenario={scenario} entry={entry} metric={metric} onMetricChange={setMetric} />
+          <CompareSummary active={scenario} />
           <Distribution scenario={scenario} entry={entry} metric={metric} onMetricChange={setMetric} />
           <OddsSection scenario={scenario} entry={entry} />
           <LoadSection scenario={scenario} entry={entry} />
@@ -157,6 +163,7 @@ export function ResultsPanel() {
             No batch yet. Running a batch plays this scenario {sizeLabel} times with different random seeds, then scores
             it and shows how far the outcomes spread.
           </p>
+          <CompareSummary active={scenario} />
         </section>
       )}
 

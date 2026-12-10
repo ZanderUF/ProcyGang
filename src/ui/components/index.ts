@@ -6,4 +6,4 @@ export { DistributionField } from './DistributionField';
 export type { DistributionFieldProps } from './DistributionField';
 export { Tag } from './Tag';
 export type { TagProps } from './Tag';
-export { distMean, convertDistribution, distributionProblem, formatNumber } from './distribution';
+export { distMean, convertDistribution, distributionProblem, formatNumber, plural } from './distribution';

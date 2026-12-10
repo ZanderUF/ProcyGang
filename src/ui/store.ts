@@ -39,6 +39,12 @@ export interface AppState {
   view: View;
   /** Scenario id → undo/redo stacks. Not persisted. */
   history: Record<string, HistoryStack>;
+  /**
+   * The scenario the last import created, until the user moves on (another
+   * scenario or view). Lets the Setup view stay on Import / export and
+   * confirm the import. Not persisted.
+   */
+  lastImport: { id: string; name: string } | null;
 
   setView: (view: View) => void;
   setActive: (id: string) => void;
@@ -50,6 +56,14 @@ export interface AppState {
   updateScenario: (id: string, recipe: (draft: Scenario) => Scenario, coalesceKey?: string) => void;
   /** Copy a scenario as a new variant and make it active. Returns the new id ('' if `fromId` is unknown). */
   addVariant: (fromId: string, name: string) => string;
+  /** Copy a scenario under the next free "<name> copy" name and make it active. */
+  duplicateScenario: (fromId: string) => string;
+  /**
+   * Add a new, small scenario that is not a copy of anything: one deliverable,
+   * one process, one person and a default scorecard. Makes it active.
+   */
+  newScenario: (name?: string) => string;
+  /** Rename; a name another scenario already has gets a number appended. */
   renameScenario: (id: string, name: string) => void;
   /** Does nothing when only one scenario is left. */
   deleteScenario: (id: string) => void;
@@ -70,16 +84,10 @@ interface Persisted {
   view: View;
 }
 
-function hasErrors(s: Scenario): boolean {
-  try {
-    return validateScenario(s).some((i) => i.level === 'error');
-  } catch {
-    return true;
-  }
-}
-
 function initialScenarios(): Scenario[] {
-  const base = sampleScenario();
+  // Variants are named after what differs between them: the structure. The
+  // project name is shown separately.
+  const base: Scenario = { ...sampleScenario(), name: 'Matrix' };
   const product = applyOrgPreset(makeVariant(base, 'Product team'), 'product');
   return [base, product];
 }
@@ -96,7 +104,11 @@ function storage(): Storage | null {
   }
 }
 
-/** Read saved state. Scenarios of another schema version, or with validation errors, are discarded. */
+/**
+ * Read saved state. Scenarios are loaded as they were edited, validation
+ * errors included (the editors show them); only data that is not a scenario
+ * of this schema version is discarded.
+ */
 function load(): Pick<AppState, 'scenarios' | 'activeId' | 'view'> | null {
   try {
     const raw = storage()?.getItem(STORAGE_KEY);
@@ -108,7 +120,7 @@ function load(): Pick<AppState, 'scenarios' | 'activeId' | 'view'> | null {
     const seen = new Set<string>();
     const good: Scenario[] = [];
     for (const s of scenarios as unknown[]) {
-      if (!isScenarioLike(s) || seen.has(s.id) || hasErrors(s)) continue;
+      if (!isScenarioLike(s) || seen.has(s.id)) continue;
       seen.add(s.id);
       good.push(s);
     }
@@ -124,31 +136,17 @@ function load(): Pick<AppState, 'scenarios' | 'activeId' | 'view'> | null {
   }
 }
 
-/**
- * Last error-free version of each scenario. A scenario that currently has
- * validation errors is saved as this version, so that what is in storage
- * always loads.
- */
-const lastValid = new Map<string, Scenario>();
-
+/** Save the working copy exactly as it is, so a reload never loses an edit. */
 function save(state: AppState): void {
   const store = storage();
   if (!store) return;
   try {
-    const scenarios: Scenario[] = [];
-    for (const s of state.scenarios) {
-      if (!hasErrors(s)) {
-        lastValid.set(s.id, s);
-        scenarios.push(s);
-      } else {
-        const fallback = lastValid.get(s.id);
-        if (fallback) scenarios.push(fallback);
-      }
-    }
-    for (const id of [...lastValid.keys()]) {
-      if (!state.scenarios.some((s) => s.id === id)) lastValid.delete(id);
-    }
-    const data: Persisted = { version: 1, scenarios, activeId: state.activeId, view: state.view };
+    const data: Persisted = {
+      version: 1,
+      scenarios: state.scenarios,
+      activeId: state.activeId,
+      view: state.view,
+    };
     store.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
     // Storage full or unavailable: keep working in memory.
@@ -157,13 +155,14 @@ function save(state: AppState): void {
 
 let lastEdit: { id: string; key: string; at: number } | null = null;
 
-function freshState(): Pick<AppState, 'scenarios' | 'activeId' | 'view' | 'history'> {
+function freshState(): Pick<AppState, 'scenarios' | 'activeId' | 'view' | 'history' | 'lastImport'> {
   const scenarios = initialScenarios();
-  return { scenarios, activeId: scenarios[0]?.id ?? '', view: 'flow', history: {} };
+  return { scenarios, activeId: scenarios[0]?.id ?? '', view: 'flow', history: {}, lastImport: null };
 }
 
-function uniqueName(name: string, scenarios: readonly Scenario[]): string {
-  const taken = new Set(scenarios.map((s) => s.name));
+/** `name`, or `name (2)`, `name (3)`… if a scenario other than `exceptId` already has it. */
+function uniqueName(name: string, scenarios: readonly Scenario[], exceptId?: string): string {
+  const taken = new Set(scenarios.filter((s) => s.id !== exceptId).map((s) => s.name));
   if (!taken.has(name)) return name;
   for (let i = 2; ; i++) {
     const candidate = `${name} (${i})`;
@@ -171,17 +170,122 @@ function uniqueName(name: string, scenarios: readonly Scenario[]): string {
   }
 }
 
+/**
+ * A small scenario to start a different project from: one digital deliverable
+ * that is drafted and reviewed by one person in one team. Effect strengths and
+ * rules start at the sample's values.
+ */
+function blankScenario(name: string): Scenario {
+  const defaults = sampleScenario();
+  const draft = newId('st');
+  const processId = newId('proc');
+  const deliverableId = newId('d');
+  const skill = 'engineering';
+  const scenario: Scenario = {
+    schemaVersion: 1,
+    id: newId('scn'),
+    name,
+    basedOn: null,
+    seed: 1,
+    project: {
+      name,
+      targetDay: 8,
+      budget: 7000,
+      deliverables: [
+        {
+          id: deliverableId,
+          name: 'First deliverable',
+          kind: 'digital',
+          type: 'document',
+          processId,
+          size: 1,
+          dependsOn: [],
+        },
+      ],
+      milestones: [],
+    },
+    processes: [
+      {
+        id: processId,
+        name: 'Default process',
+        kind: 'digital',
+        stages: [
+          {
+            id: draft,
+            name: 'Draft',
+            kind: 'work',
+            skill,
+            effort: { kind: 'triangular', min: 2, mode: 4, max: 8 },
+            defectProb: 0.1,
+          },
+          {
+            id: newId('st'),
+            name: 'Review',
+            kind: 'review',
+            skill,
+            effort: { kind: 'triangular', min: 0.5, mode: 1, max: 2 },
+            catchProb: 0.6,
+            reworkTo: draft,
+          },
+        ],
+      },
+    ],
+    org: {
+      preset: 'custom',
+      groups: [],
+      people: [
+        {
+          id: newId('p'),
+          name: 'Engineering 1',
+          skill,
+          level: 1,
+          variability: 0.25,
+          errorFactor: 1,
+          allocation: 1,
+          costPerDay: 800,
+          groupId: '',
+          secondLeadGroupId: null,
+          shared: false,
+        },
+      ],
+    },
+    effects: defaults.effects,
+    rules: defaults.rules,
+    scorecard: {
+      percentile: defaults.scorecard.percentile,
+      objectives: [
+        { id: newId('obj'), label: 'Finish date', metric: 'finishDay', target: 6, worst: 12, weight: 2 },
+        { id: newId('obj'), label: 'Cost', metric: 'cost', target: 5000, worst: 10000, weight: 2 },
+        {
+          id: newId('obj'),
+          label: 'Quality (escaped defects)',
+          metric: 'escapedDefects',
+          target: 0,
+          worst: 2,
+          weight: 1,
+        },
+      ],
+    },
+  };
+  return applyOrgPreset(scenario, 'product');
+}
+
+/** "Matrix copy (2)" → "Matrix", so copies of copies do not pile up suffixes. */
+function copyBaseName(name: string): string {
+  return name.replace(/( copy)?( \(\d+\))?$/, '').trim() || name;
+}
+
 export const useAppStore = create<AppState>((set, get) => {
   const loaded = load();
-  const start = loaded ? { ...loaded, history: {} } : freshState();
+  const start = loaded ? { ...loaded, history: {}, lastImport: null } : freshState();
 
   return {
     ...start,
 
-    setView: (view) => set({ view }),
+    setView: (view) => set({ view, lastImport: null }),
 
     setActive: (id) => {
-      if (get().scenarios.some((s) => s.id === id)) set({ activeId: id });
+      if (get().scenarios.some((s) => s.id === id)) set({ activeId: id, lastImport: null });
     },
 
     updateScenario: (id, recipe, coalesceKey) => {
@@ -213,14 +317,28 @@ export const useAppStore = create<AppState>((set, get) => {
       const from = state.scenarios.find((s) => s.id === fromId);
       if (!from) return '';
       const variant = makeVariant(from, uniqueName(name.trim() || `${from.name} copy`, state.scenarios));
-      set({ scenarios: [...state.scenarios, variant], activeId: variant.id });
+      set({ scenarios: [...state.scenarios, variant], activeId: variant.id, lastImport: null });
       return variant.id;
+    },
+
+    duplicateScenario: (fromId) => {
+      const from = get().scenarios.find((s) => s.id === fromId);
+      if (!from) return '';
+      return get().addVariant(fromId, `${copyBaseName(from.name)} copy`);
+    },
+
+    newScenario: (name) => {
+      const state = get();
+      const scenario = blankScenario(uniqueName(name?.trim() || 'New scenario', state.scenarios));
+      set({ scenarios: [...state.scenarios, scenario], activeId: scenario.id, lastImport: null });
+      return scenario.id;
     },
 
     renameScenario: (id, name) => {
       const trimmed = name.trim();
       if (trimmed === '') return;
-      get().updateScenario(id, (s) => (s.name === trimmed ? s : { ...s, name: trimmed }));
+      const unique = uniqueName(trimmed, get().scenarios, id);
+      get().updateScenario(id, (s) => (s.name === unique ? s : { ...s, name: unique }));
     },
 
     deleteScenario: (id) => {
@@ -236,6 +354,7 @@ export const useAppStore = create<AppState>((set, get) => {
         scenarios,
         history,
         activeId: state.activeId === id && fallback ? fallback.id : state.activeId,
+        lastImport: null,
       });
     },
 
@@ -257,6 +376,9 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       if (typeof data === 'object' && data !== null && 'schemaVersion' in data) {
         const v = (data as { schemaVersion: unknown }).schemaVersion;
+        if (typeof v !== 'number') {
+          return { ok: false, error: 'schemaVersion must be the number 1.' };
+        }
         if (v !== 1) {
           return { ok: false, error: `This file is schema version ${String(v)}; this build reads version 1.` };
         }
@@ -284,7 +406,11 @@ export const useAppStore = create<AppState>((set, get) => {
         id: clash ? newId('scn') : data.id,
         name: uniqueName(data.name.trim() || 'Imported scenario', state.scenarios),
       };
-      set({ scenarios: [...state.scenarios, scenario], activeId: scenario.id });
+      set({
+        scenarios: [...state.scenarios, scenario],
+        activeId: scenario.id,
+        lastImport: { id: scenario.id, name: scenario.name },
+      });
       return { ok: true, id: scenario.id };
     },
 
@@ -330,7 +456,6 @@ export const useAppStore = create<AppState>((set, get) => {
 });
 
 // Persist on every change of the saved parts.
-for (const s of useAppStore.getState().scenarios) if (!hasErrors(s)) lastValid.set(s.id, s);
 useAppStore.subscribe((state, prev) => {
   if (state.scenarios !== prev.scenarios || state.activeId !== prev.activeId || state.view !== prev.view) {
     save(state);

@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Stage, StageKind } from '../../engine/types';
-import { DistributionField, NumberField, SelectField, TextField } from '../components';
+import { DistributionField, NumberField, SelectField, TextField, plural } from '../components';
+import { ProcessDiagram } from './ProcessDiagram';
 import {
   addProcess,
-  addStage,
+  insertStage,
   moveStage,
+  moveStageTo,
   patchProcess,
   patchStage,
   processUsers,
   removeProcess,
   removeStage,
   setProcessKind,
+  setReworkTarget,
   setStageKind,
 } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
@@ -38,9 +41,31 @@ export function ProcessesEditor({
   update,
   selectedId,
   onSelect,
-}: EditorProps & { selectedId: string | null; onSelect: (id: string) => void }) {
+  stageId,
+  onSelectStage,
+}: EditorProps & {
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  /** Stage open in the form under the drawing; null = the first stage. */
+  stageId: string | null;
+  onSelectStage: (id: string | null) => void;
+}) {
   const [confirmStage, setConfirmStage] = useState<string | null>(null);
+  /** Stage whose rework target is being chosen by clicking in the drawing. */
+  const [picking, setPicking] = useState<string | null>(null);
   const proc = scenario.processes.find((p) => p.id === selectedId) ?? scenario.processes[0];
+  const stage = proc?.stages.find((s) => s.id === stageId) ?? proc?.stages[0];
+  const index = proc && stage ? proc.stages.indexOf(stage) : -1;
+  const pickingHere = picking !== null && picking === stage?.id;
+
+  useEffect(() => {
+    if (!pickingHere) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPicking(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pickingHere]);
   const skills = [...new Set(scenario.org.people.map((p) => p.skill))];
   const defaultSkill = skills[0] ?? 'electrical';
   const users = proc ? processUsers(scenario, proc.id) : [];
@@ -49,8 +74,10 @@ export function ProcessesEditor({
     <>
       <h2>Processes</h2>
       <p className="setup-lead">
-        The stages a deliverable passes through, in order. A review, test or gate that catches a defect sends the
-        item back to an earlier stage, and it repeats every stage from there.
+        The stages a deliverable passes through, drawn left to right as on the flow map. A review, test or gate
+        that catches a defect sends the item back along its rework loop, and it repeats every stage from there.
+        Stages run one after another: a process cannot branch or run stages in parallel (use separate deliverables
+        with dependencies for parallel work).
       </p>
       <div className="proc-tabs" role="group" aria-label="Processes">
         {scenario.processes.map((p) => (
@@ -59,14 +86,18 @@ export function ProcessesEditor({
             type="button"
             className="proc-tab"
             aria-pressed={p.id === proc?.id}
-            onClick={() => onSelect(p.id)}
+            onClick={() => {
+              onSelect(p.id);
+              onSelectStage(null);
+              setPicking(null);
+            }}
           >
             <span>
               {p.name}
               {hasErrorUnder(issues, `processes.${p.id}`) ? ' (!)' : ''}
             </span>
             <small>
-              {p.kind === 'hardware' ? '■ hardware' : '● digital'} · {p.stages.length} stages
+              {p.kind === 'hardware' ? '■ hardware' : '● digital'} · {plural(p.stages.length, 'stage')}
             </small>
           </button>
         ))}
@@ -77,6 +108,7 @@ export function ProcessesEditor({
             const res = addProcess(scenario, defaultSkill);
             update(() => res.scenario);
             onSelect(res.id);
+            onSelectStage(null);
           }}
         >
           Add process
@@ -126,8 +158,55 @@ export function ProcessesEditor({
             ) : null}
           </div>
 
-          <ol className="stage-list">
-            {proc.stages.map((stage, index) => {
+          <div className="card pd-card">
+            <div className="row" style={{ alignItems: 'center' }}>
+              <h3 className="section-title">Flow of {proc.name}</h3>
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => {
+                  const res = insertStage(scenario, proc.id, defaultSkill);
+                  update(() => res.scenario);
+                  onSelectStage(res.id);
+                }}
+              >
+                Add stage
+              </button>
+              <span className="grow" />
+              <span className="muted" role="status" aria-live="polite">
+                {pickingHere
+                  ? `Click the earlier stage that “${stage?.name ?? ''}” sends rework back to. Esc cancels.`
+                  : 'Click a stage to edit it · + inserts a stage · drag a stage to reorder · the arcs are rework loops'}
+              </span>
+            </div>
+            <ProcessDiagram
+              proc={proc}
+              issues={issues}
+              selectedId={stage?.id ?? null}
+              onSelect={(id) => {
+                onSelectStage(id);
+                setConfirmStage(null);
+                setPicking(null);
+              }}
+              onInsert={(at) => {
+                const res = insertStage(scenario, proc.id, defaultSkill, at);
+                update(() => res.scenario);
+                onSelectStage(res.id);
+              }}
+              onMove={(id, to) => {
+                update((s) => moveStageTo(s, proc.id, id, to));
+                onSelectStage(id);
+              }}
+              pickingFor={pickingHere ? picking : null}
+              onPick={(targetId) => {
+                if (stage) update((s) => setReworkTarget(s, proc.id, stage.id, targetId));
+                setPicking(null);
+              }}
+            />
+          </div>
+
+          {stage
+            ? (() => {
               const sp = `processes.${proc.id}.stages.${stage.id}`;
               const person = stage.kind === 'work' || stage.kind === 'review' || stage.kind === 'test';
               const checks = stage.kind === 'review' || stage.kind === 'test' || stage.kind === 'gate';
@@ -146,10 +225,10 @@ export function ProcessesEditor({
                 ) ||
                 scenario.project.milestones.some((m) => m.conditions.some((c) => c.stageId === stage.id));
               return (
-                <li
+                <section
                   key={stage.id}
                   className={`card${hasErrorUnder(issues, sp) ? ' card-invalid' : ''}`}
-                  aria-label={`Stage ${index + 1}: ${stage.name}`}
+                  aria-label={`Stage ${index + 1} of ${proc.stages.length}: ${stage.name}`}
                 >
                   <div className="stage-head">
                     <span className={`stage-num${proc.kind === 'hardware' ? ' stage-num-hw' : ''}`} aria-hidden="true">
@@ -176,6 +255,7 @@ export function ProcessesEditor({
                       aria-label={`Move ${stage.name} earlier`}
                       disabled={index === 0}
                       onClick={() => update((s) => moveStage(s, proc.id, stage.id, -1))}
+                      title="Move this stage one place earlier"
                     >
                       <span aria-hidden="true">↑</span> Earlier
                     </button>
@@ -197,6 +277,7 @@ export function ProcessesEditor({
                         if (referenced && confirmStage !== stage.id) setConfirmStage(stage.id);
                         else {
                           setConfirmStage(null);
+                          onSelectStage(proc.stages[index + 1]?.id ?? proc.stages[index - 1]?.id ?? null);
                           update((s) => removeStage(s, proc.id, stage.id));
                         }
                       }}
@@ -309,6 +390,22 @@ export function ProcessesEditor({
                         onChange={(v) => set({ reworkTo: v === '' ? undefined : v })}
                       />
                     ) : null}
+                    {checks ? (
+                      <div className="field">
+                        <span className="field-label" aria-hidden="true">
+                          &nbsp;
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          disabled={earlier.length === 0}
+                          aria-pressed={pickingHere}
+                          onClick={() => setPicking(pickingHere ? null : stage.id)}
+                        >
+                          {pickingHere ? 'Cancel choosing' : 'Choose in the drawing'}
+                        </button>
+                      </div>
+                    ) : null}
                     {person ? (
                       <NumberField
                         label="Rework effort factor"
@@ -344,22 +441,10 @@ export function ProcessesEditor({
                       onClear={() => set({ wipLimit: undefined })}
                     />
                   </div>
-                </li>
+                </section>
               );
-            })}
-          </ol>
-          <div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                const res = addStage(scenario, proc.id, defaultSkill);
-                update(() => res.scenario);
-              }}
-            >
-              Add stage
-            </button>
-          </div>
+            })()
+            : null}
         </>
       ) : (
         <div className="card">There are no processes. Add one to give deliverables something to follow.</div>

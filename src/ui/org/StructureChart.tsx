@@ -43,8 +43,8 @@ function PersonPill({ person, props }: { person: Person; props: ChartProps }) {
       }}
       onDragEnd={() => props.onDragChange(null)}
     >
-      <span>
-        {person.name} <b>{pct(person.allocation)}</b>
+      <span className="pill-line">
+        <span className="pill-name">{person.name}</span> <b>{pct(person.allocation)}</b>
       </span>
       {person.shared ? <small>shared</small> : null}
     </button>
@@ -108,7 +108,7 @@ function GroupButton({
       data-group={group.id}
       onClick={() => props.onSelect({ kind: 'group', id: group.id })}
     >
-      <span>{group.name}</span>
+      <span className="gbox-name">{group.name}</span>
       <small>{sub}</small>
     </button>
   );
@@ -132,15 +132,19 @@ export function MatrixChart(props: ChartProps) {
   // People whose primary group is the top group or a project have no column of their own.
   const strays = org.people.filter((p) => !columnIds.has(p.groupId));
   const colCount = columns.length + (strays.length > 0 ? 1 : 0);
-  const rows: (Group | null)[] = [...projects, null];
-
   const rowOf = (p: Person): string | null => {
     if (projectIds.has(p.groupId)) return p.groupId;
     return p.secondLeadGroupId && projectIds.has(p.secondLeadGroupId) ? p.secondLeadGroupId : null;
   };
 
+  // The "one lead only" band is shown when somebody is in it, and while
+  // dragging so a person can be dropped out of every project. It is the last
+  // band, so nothing above it moves when it appears.
+  const anyUnassigned = org.people.some((p) => rowOf(p) === null);
+  const rows: (Group | null)[] = anyUnassigned || props.dragId !== null ? [...projects, null] : projects;
+
   const style: CSSProperties = {
-    gridTemplateColumns: `108px repeat(${Math.max(1, colCount)}, minmax(112px, 1fr))`,
+    gridTemplateColumns: `var(--mx-head, 108px) repeat(${Math.max(1, colCount)}, minmax(var(--mx-col, 112px), 1fr))`,
   };
 
   return (
@@ -200,7 +204,7 @@ export function MatrixChart(props: ChartProps) {
               return (
                 <DropZone
                   key={g.id}
-                  className="mx-cell"
+                  className={`mx-cell${props.dragId ? ' mx-cell-target' : ''}`}
                   label={`${g.name} / ${rowName}`}
                   props={props}
                   onDropPerson={(id) => props.onMove(id, g.id, rowId)}
@@ -208,9 +212,8 @@ export function MatrixChart(props: ChartProps) {
                   {here.map((p) => (
                     <PersonPill key={p.id} person={p} props={props} />
                   ))}
-                  {props.dragId && !here.some((p) => p.id === props.dragId) ? (
-                    <div className="drop-hint">Drop a person here</div>
-                  ) : null}
+                  {/* Only in empty cells, where it fits in the cell's reserved height: nothing moves when a drag starts. */}
+                  {props.dragId && here.length === 0 ? <div className="drop-hint">Drop a person here</div> : null}
                 </DropZone>
               );
             })}
@@ -234,6 +237,8 @@ export function MatrixChart(props: ChartProps) {
 // Reporting tree
 // ---------------------------------------------------------------------------
 
+const MAX_PILL_ROWS = 6;
+
 function TreeNode({
   group,
   props,
@@ -253,10 +258,14 @@ function TreeNode({
   const nextSeen = new Set([...seen, group.id]);
   // Fewer pill columns per group when more groups share the row, so the usual structures fit without scrolling.
   const maxCols = siblings >= 4 ? 1 : siblings === 3 ? 2 : 3;
-  const cols = Math.min(maxCols, Math.max(1, members.length));
+  // A big group gets more columns so it is never more than about six rows tall.
+  const cols = Math.max(Math.min(maxCols, Math.max(1, members.length)), Math.ceil(members.length / MAX_PILL_ROWS));
+  const seconds = org.people.filter((p) => p.secondLeadGroupId === group.id).length;
   const sub = isRoot
     ? 'approves gates'
-    : `${peopleCount(members.length)}${group.canApproveGates ? ' · approves gates' : ''}`;
+    : group.kind === 'project' && members.length === 0
+      ? `second lead for ${peopleCount(seconds)}`
+      : `${peopleCount(members.length)}${group.canApproveGates ? ' · approves gates' : ''}`;
   const style: CSSProperties & Record<'--cols', number> = { '--cols': cols };
 
   return (
@@ -275,7 +284,9 @@ function TreeNode({
             ))}
           </div>
         ) : isRoot ? null : (
-          <div className="tgroup-empty">{props.dragId ? 'Drop a person here' : 'Nobody yet'}</div>
+          <div className="tgroup-empty">
+            {props.dragId ? 'Drop a person here' : group.kind === 'project' ? 'No one full-time' : 'Nobody yet'}
+          </div>
         )}
       </DropZone>
       {children.length > 0 ? (

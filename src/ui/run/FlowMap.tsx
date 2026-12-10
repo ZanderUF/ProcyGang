@@ -1,9 +1,21 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Deliverable, ItemSnapshot, RunResult, Scenario, Snapshot } from '../../engine';
-import { ST_H, ST_W, TOKEN, traySlot } from './layout';
+import type { Deliverable, ItemSnapshot, RunResult, Scenario, Snapshot, StageDays, StageKind } from '../../engine';
+import { CHIP_H, ST_H, TOKEN, fitFlags, flagWidth, traySlot } from './layout';
 import type { LaneLayout, MapLayout, StationBox } from './layout';
-import { STAGE_KIND_LABEL, formatDays, reworkCountsByStage, stateLabel, weekOf } from './runData';
+import {
+  STAGE_KIND_LABEL,
+  blockedOn,
+  emptyStageDays,
+  formatDays,
+  liveBottleneck,
+  reworkAt,
+  stageDaysAt,
+  stateLabel,
+  waitOf,
+  weekOf,
+} from './runData';
+import type { MilestoneForecast } from './runData';
 import type { Overlay } from './runStore';
 
 interface FlowMapProps {
@@ -12,12 +24,15 @@ interface FlowMapProps {
   layout: MapLayout;
   snapshot: Snapshot;
   overlay: Overlay;
-  bottleneck: string | null;
+  /** Stage with the most queued days over the whole run (see bottleneckKey). */
+  runBottleneck: string | null;
+  /** Milestone id -> the batch figure and target to print next to its flag. */
+  forecast: Record<string, MilestoneForecast>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 }
 
-interface StageCounts {
+export interface StageCounts {
   active: number;
   queued: number;
   blocked: number;
@@ -57,31 +72,48 @@ function emptyCounts(): StageCounts {
   return { active: 0, queued: 0, blocked: 0, handoff: 0, waiting: 0, people: [] };
 }
 
-function notActive(c: StageCounts): number {
-  return c.queued + c.blocked + c.handoff;
-}
-
-function countsText(c: StageCounts): string {
+/** Station caption in the Queues overlay. The words are the legend's. */
+export function countsText(c: StageCounts, kind: StageKind): string {
   const parts: string[] = [];
   if (c.active > 0) parts.push(`${c.active} active`);
+  if (c.waiting > 0) parts.push(`${c.waiting} ${kind === 'gate' ? 'in approval' : 'on lead time'}`);
+  if (c.handoff > 0) parts.push(`${c.handoff} in hand-off`);
+  if (c.queued > 0) parts.push(`${c.queued} in queue`);
   if (c.blocked > 0) parts.push(`${c.blocked} blocked`);
-  const waiting = c.queued + c.handoff + c.waiting;
-  if (waiting > 0) parts.push(`${waiting} waiting`);
   return parts.length > 0 ? parts.join(' · ') : 'empty';
 }
 
-function countsLong(c: StageCounts): string {
+function countsLong(c: StageCounts, kind: StageKind): string {
   const parts: string[] = [];
   if (c.active > 0) parts.push(`${c.active} being worked on`);
-  if (c.waiting > 0) parts.push(`${c.waiting} waiting on lead time or approval`);
+  if (c.waiting > 0) parts.push(`${c.waiting} ${kind === 'gate' ? 'in approval' : 'on lead time'}`);
   if (c.handoff > 0) parts.push(`${c.handoff} in hand-off`);
   if (c.queued > 0) parts.push(`${c.queued} in the queue`);
   if (c.blocked > 0) parts.push(`${c.blocked} blocked by a dependency`);
   return parts.length > 0 ? parts.join(', ') : 'empty';
 }
 
+/** The figure the Wait time overlay shows for a stage: approval at gates, lead time at wait stages, waiting elsewhere. */
+function waitFigure(days: StageDays | undefined, kind: StageKind): number {
+  if (!days) return 0;
+  return kind === 'gate' ? days.approval : kind === 'wait' ? days.leadTime : waitOf(days);
+}
+
+function waitWord(kind: StageKind): string {
+  return kind === 'gate' ? 'approval' : kind === 'wait' ? 'lead time' : 'waited';
+}
+
+function breakdown(days: StageDays): string {
+  return (
+    `queued ${formatDays(days.queued)} d, blocked ${formatDays(days.blocked)} d, hand-off ${formatDays(days.handoff)} d` +
+    (days.approval > 0 ? `, approval ${formatDays(days.approval)} d` : '') +
+    (days.leadTime > 0 ? `, lead time ${formatDays(days.leadTime)} d` : '')
+  );
+}
+
 /** Where every token sits at the playhead, plus the per-stage counts. */
 function placeTokens(scenario: Scenario, layout: MapLayout, snapshot: Snapshot) {
+  const ST_W = layout.stationW;
   const counts = new Map<string, StageCounts>();
   const places = new Map<string, TokenPlace>();
   const overflow: OverflowMark[] = [];
@@ -183,8 +215,64 @@ function Flag({ filled }: { filled: boolean }) {
   );
 }
 
-function LaneHeader({ lane, scenario, run, snapshot }: { lane: LaneLayout; scenario: Scenario; run: RunResult; snapshot: Snapshot }) {
+interface FlagInfo {
+  id: string;
+  name: string;
+  reached: boolean;
+  when: string;
+  /** Batch figure and target, when there are any: "P80 wk 25 / target wk 20". */
+  outlook: string;
+  title: string;
+}
+
+function LaneHeader({
+  lane,
+  scenario,
+  run,
+  snapshot,
+  forecast,
+}: {
+  lane: LaneLayout;
+  scenario: Scenario;
+  run: RunResult;
+  snapshot: Snapshot;
+  forecast: Record<string, MilestoneForecast>;
+}) {
   const hardware = lane.process.kind === 'hardware';
+  const flags: FlagInfo[] = [];
+  for (const id of lane.milestoneIds) {
+    const milestone = scenario.project.milestones.find((m) => m.id === id);
+    if (!milestone) continue;
+    const reached = snapshot.milestonesReached.includes(id);
+    const day = run.milestoneDays[id];
+    const f = forecast[id];
+    const parts: string[] = [];
+    if (f?.day !== undefined) parts.push(Number.isFinite(f.day) ? `${f.label} wk ${weekOf(f.day)}` : `${f.label} never`);
+    if (f?.target !== undefined) parts.push(`target wk ${weekOf(f.target)}`);
+    const here =
+      reached && day !== undefined
+        ? `reached in this run on day ${formatDays(day)} (week ${weekOf(day)})`
+        : day !== undefined
+          ? 'not reached yet in this run'
+          : 'not reached in this run';
+    const batch =
+      (f?.day !== undefined
+        ? Number.isFinite(f.day)
+          ? ` Batch ${f.label}: week ${weekOf(f.day)}.`
+          : ` Batch ${f.label}: not reached.`
+        : '') + (f?.target !== undefined ? ` Target: week ${weekOf(f.target)}.` : '');
+    flags.push({
+      id,
+      name: milestone.name,
+      reached,
+      when: reached && day !== undefined ? `wk ${weekOf(day)}` : 'not yet',
+      outlook: parts.join(' / '),
+      title: `${milestone.name}: ${here}.${batch}`,
+    });
+  }
+  const text = (f: FlagInfo) => `${f.name} ${f.when}${f.outlook ? ` · ${f.outlook}` : ''}`;
+  const shown = fitFlags(flags.map((f) => flagWidth(text(f))), lane.flagRoom);
+  const hidden = flags.slice(shown);
   return (
     <div className="rv-lane-head" style={{ left: lane.x + 20, top: lane.headerY, width: lane.w - 40 }}>
       <span className={`rv-lane-label ${hardware ? 'rv-hw-text' : 'rv-sw-text'}`}>
@@ -192,47 +280,62 @@ function LaneHeader({ lane, scenario, run, snapshot }: { lane: LaneLayout; scena
         <span className="rv-lane-name"> · {lane.process.name}</span>
       </span>
       <span className="rv-lane-flags">
-        {lane.milestoneIds.map((id) => {
-          const milestone = scenario.project.milestones.find((m) => m.id === id);
-          if (!milestone) return null;
-          const reached = snapshot.milestonesReached.includes(id);
-          const day = run.milestoneDays[id];
-          return (
-            <span
-              key={id}
-              className={`rv-flag${reached ? ' rv-flag-reached' : ''}`}
-              title={
-                reached && day !== undefined
-                  ? `${milestone.name}: reached on day ${formatDays(day)} (week ${weekOf(day)})`
-                  : `${milestone.name}: not reached yet`
-              }
-            >
-              <Flag filled={reached} />
-              <span>{milestone.name}</span>
-              <span className="mono rv-flag-when">
-                {reached && day !== undefined ? `wk ${weekOf(day)}` : 'not yet'}
-              </span>
+        {flags.slice(0, shown).map((f) => (
+          <span key={f.id} className={`rv-flag${f.reached ? ' rv-flag-reached' : ''}`} title={f.title}>
+            <Flag filled={f.reached} />
+            <span>{f.name}</span>
+            <span className="mono rv-flag-when">
+              {f.when}
+              {f.outlook ? ` · ${f.outlook}` : ''}
             </span>
-          );
-        })}
+            <span className="sr-only">{f.title}</span>
+          </span>
+        ))}
+        {hidden.length > 0 ? (
+          <span className="rv-flag rv-flag-more" tabIndex={0} title={hidden.map((f) => f.title).join('\n')}>
+            <span aria-hidden="true">+{hidden.length}</span>
+            <span className="sr-only">
+              {hidden.length} more {hidden.length === 1 ? 'milestone' : 'milestones'}: {hidden.map((f) => f.title).join(' ')}
+            </span>
+          </span>
+        ) : null}
       </span>
     </div>
   );
 }
 
-export function FlowMap({ scenario, run, layout, snapshot, overlay, bottleneck, selectedId, onSelect }: FlowMapProps) {
-  const reworkCounts = useMemo(() => reworkCountsByStage(scenario, run), [scenario, run]);
+export function FlowMap({ scenario, run, layout, snapshot, overlay, runBottleneck, forecast, selectedId, onSelect }: FlowMapProps) {
+  const ST_W = layout.stationW;
+  const stationH = layout.stationH;
+  const t = snapshot.t;
   const { counts, places, overflow } = useMemo(
     () => placeTokens(scenario, layout, snapshot),
     [scenario, layout, snapshot],
   );
-  const maxWait = useMemo(() => Math.max(0, ...Object.values(run.waitDaysByStage)), [run]);
+  // Everything below follows the playhead: figures are "so far", from day 0 to t.
+  const daysSoFar = useMemo(() => stageDaysAt(scenario, run, t), [scenario, run, t]);
+  const rework = useMemo(() => reworkAt(scenario, run, t), [scenario, run, t]);
+  const bottleneck = useMemo(() => liveBottleneck(scenario, snapshot, daysSoFar), [scenario, snapshot, daysSoFar]);
+  const blocked = useMemo(() => blockedOn(scenario, run, snapshot), [scenario, run, snapshot]);
+  // The wait bars keep one scale for the whole run, so they grow as the playhead moves.
+  const maxWait = useMemo(() => {
+    let max = 0;
+    for (const lane of layout.lanes) {
+      for (const st of lane.stations) max = Math.max(max, waitFigure(run.stageDays?.[st.key], st.stage.kind));
+    }
+    return max;
+  }, [layout, run]);
 
-  const anySelected = selectedId !== null && places.has(selectedId);
+  // A dependency route is drawn in full only for the item that is selected,
+  // or under the pointer or the keyboard focus; the others show a short stub.
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const focusId = selectedId !== null && places.has(selectedId) ? selectedId : hoverId !== null && places.has(hoverId) ? hoverId : null;
+  const isOn = (dep: MapLayout['deps'][number]) =>
+    focusId !== null && (dep.upstreamIds.includes(focusId) || dep.downstreamIds.includes(focusId));
 
   return (
     <div
-      className="rv-map"
+      className={stationH > ST_H ? 'rv-map rv-map-narrow' : 'rv-map'}
       style={{ width: layout.width, height: layout.height }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onSelect(null);
@@ -260,34 +363,31 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, bottleneck, 
           <path key={a.key} d={a.d} className="rv-arrow" markerEnd="url(#rv-head)" />
         ))}
         {layout.arcs.map((arc) => {
-          const n = reworkCounts[arc.key] ?? 0;
+          const n = rework.sentBack[arc.key] ?? 0;
+          const of = rework.completed[arc.key] ?? 0;
           return (
             <g key={arc.key} className={n > 0 ? 'rv-arc rv-arc-used' : 'rv-arc'}>
               <path d={arc.riser} />
               {arc.bus ? <path d={arc.bus} markerEnd="url(#rv-head)" /> : null}
               <text x={arc.labelX} y={arc.labelY} textAnchor={arc.labelAnchor} className="rv-line-label">
-                rework ×{n}
+                {of > 0 ? `rework ${n} of ${of}` : 'rework'}
               </text>
             </g>
           );
         })}
         {layout.deps.map((dep) => {
-          const highlighted =
-            selectedId !== null && (dep.upstreamIds.includes(selectedId) || dep.downstreamIds.includes(selectedId));
-          const cls = highlighted ? 'rv-dep rv-dep-on' : anySelected ? 'rv-dep rv-dep-dim' : 'rv-dep';
+          const on = isOn(dep);
           return (
-            <g key={dep.key} className={cls}>
-              <path d={dep.d} markerEnd={highlighted ? 'url(#rv-head-sel)' : 'url(#rv-head)'} />
+            <g key={dep.key} className={on ? 'rv-dep rv-dep-on' : 'rv-dep'}>
+              <path d={on ? dep.d : dep.stub} markerEnd={on ? 'url(#rv-head-sel)' : 'url(#rv-head)'} />
             </g>
           );
         })}
         {/* Labels after all lines, so no line is drawn over a label. */}
         {layout.deps.map((dep) => {
-          const highlighted =
-            selectedId !== null && (dep.upstreamIds.includes(selectedId) || dep.downstreamIds.includes(selectedId));
-          if (!dep.label || (!dep.labelAlways && !highlighted) || (anySelected && !highlighted)) return null;
+          if (!dep.label || !isOn(dep)) return null;
           return (
-            <g key={dep.key} className={highlighted ? 'rv-dep-label rv-dep-label-on' : 'rv-dep-label'}>
+            <g key={dep.key} className="rv-dep-label rv-dep-label-on">
               <rect
                 x={(dep.labelAnchor === 'middle' ? dep.labelX - dep.labelW / 2 : dep.labelX) - 3}
                 y={dep.labelY - 7}
@@ -307,7 +407,8 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, bottleneck, 
       <ul className="sr-only">
         {layout.arcs.map((arc) => (
           <li key={arc.key}>
-            Rework from {arc.fromName} back to {arc.toName}: {reworkCounts[arc.key] ?? 0} times in this run
+            Rework from {arc.fromName} back to {arc.toName}: {rework.sentBack[arc.key] ?? 0} of {rework.completed[arc.key] ?? 0}{' '}
+            passes sent back so far
           </li>
         ))}
         {layout.deps.map((dep) => (
@@ -317,7 +418,7 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, bottleneck, 
 
       {layout.lanes.map((lane) => (
         <div key={lane.process.id} role="group" aria-label={`${lane.process.name}, ${lane.process.kind} lane`}>
-          <LaneHeader lane={lane} scenario={scenario} run={run} snapshot={snapshot} />
+          <LaneHeader lane={lane} scenario={scenario} run={run} snapshot={snapshot} forecast={forecast} />
           <div className="rv-side-cap" style={{ left: lane.notStarted.x - 12, top: lane.stationY, width: lane.notStarted.w + 24 }}>
             Not started
           </div>
@@ -332,37 +433,63 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, bottleneck, 
           </div>
           {lane.stations.map((st) => {
             const c = counts.get(st.key) ?? emptyCounts();
-            const isBottleneck = st.key === bottleneck;
-            const waited = run.waitDaysByStage[st.key] ?? 0;
-            let sub: string;
-            if (overlay === 'wait') sub = `waited ${formatDays(waited)} d`;
-            else if (overlay === 'utilization') sub = c.people.length > 0 ? c.people.join(', ') : c.waiting > 0 ? 'nobody needed' : 'nobody';
-            else sub = countsText(c);
             const kind = st.stage.kind;
-            const style: CSSProperties = { left: st.x, top: st.y, width: ST_W, height: ST_H };
+            const kindWord = STAGE_KIND_LABEL[kind].toLowerCase();
+            const isBottleneck = bottleneck !== null && st.key === bottleneck.key;
+            const blockedNames = blocked[st.key];
+            const soFar = daysSoFar[st.key] ?? emptyStageDays();
+            const whole = run.stageDays?.[st.key] ?? emptyStageDays();
+            const figure = waitFigure(soFar, kind);
+            const sentBack = rework.sentBack[st.key] ?? 0;
+            const received = rework.received[st.key] ?? 0;
+            let sub: string;
+            if (overlay === 'wait') sub = `${waitWord(kind)} ${formatDays(figure)} d so far`;
+            else if (overlay === 'utilization') sub = c.people.length > 0 ? c.people.join(', ') : c.waiting > 0 ? 'nobody needed' : 'nobody';
+            else if (overlay === 'defects') {
+              // The engine does not record which stage introduced each defect. What a run shows is
+              // where defects are caught and which stage the work goes back to; the chance is the model's input.
+              const parts: string[] = [];
+              const chance = st.stage.defectProb;
+              if (kind === 'work' && typeof chance === 'number' && chance > 0) parts.push(`defect chance ${Math.round(chance * 100)}%`);
+              if (received > 0) parts.push(`${received} sent back here`);
+              if (st.stage.reworkTo !== undefined || sentBack > 0) parts.push(`${sentBack} caught here`);
+              sub = parts.length > 0 ? parts.join(' · ') : 'no defects arise or are caught';
+            } else sub = countsText(c, kind);
+            const detail =
+              `${st.stage.name} (${kindWord}): ${countsLong(c, kind)}. ` +
+              `So far: ${breakdown(soFar)}. Whole run: ${breakdown(whole)}.` +
+              (st.key === runBottleneck ? ' Most queued days of any stage in this run.' : '') +
+              (sentBack > 0 || received > 0
+                ? ` Rework so far: sent work back ${sentBack} times, had work returned to it ${received} times.`
+                : '');
+            const style: CSSProperties = { left: st.x, top: st.y, width: ST_W, height: stationH };
+            const chipStyle: CSSProperties = { left: st.x - 8, top: lane.chipY, width: ST_W + 16, height: CHIP_H };
             return (
               <div key={st.key}>
                 <div
-                  className={`rv-station rv-station-${kind}${isBottleneck ? ' rv-station-bottleneck' : ''}`}
+                  className={`rv-station rv-station-${kind}${isBottleneck ? ' rv-station-bottleneck' : ''}${st.key === runBottleneck ? ' rv-station-runmax' : ''}`}
                   style={style}
                   role="group"
-                  aria-label={`${st.stage.name}, ${STAGE_KIND_LABEL[kind].toLowerCase()} stage: ${countsLong(c)}. Waited ${formatDays(waited)} days in this run.`}
-                  title={`${st.stage.name} (${STAGE_KIND_LABEL[kind].toLowerCase()}): ${countsLong(c)}. Total wait in this run: ${formatDays(waited)} d`}
+                  tabIndex={0}
+                  aria-label={detail}
+                  title={detail}
                 >
                   {kind !== 'work' ? <span className="rv-kind">{STAGE_KIND_LABEL[kind]}</span> : null}
                   <span className="rv-station-name">{st.stage.name}</span>
                   <span className="rv-station-sub mono">{sub}</span>
                   {overlay === 'wait' ? (
                     <span className="rv-waitbar" aria-hidden="true">
-                      <span style={{ width: `${maxWait > 0 ? Math.max(waited > 0 ? 3 : 0, (waited / maxWait) * 100) : 0}%` }} />
+                      <span style={{ width: `${maxWait > 0 ? Math.min(100, Math.max(figure > 0 ? 3 : 0, (figure / maxWait) * 100)) : 0}%` }} />
                     </span>
                   ) : null}
                 </div>
-                {isBottleneck && lane.chipY !== null ? (
-                  <div className="rv-chip" style={{ left: st.cx - 84, top: lane.chipY, width: 168 }}>
-                    {notActive(c) > 0
-                      ? `Bottleneck · ${notActive(c)} waiting`
-                      : `Bottleneck · ${formatDays(waited)} d waited`}
+                {isBottleneck ? (
+                  <div className="rv-chip" style={chipStyle} title="The longest queue for a person or a work-in-progress slot right now">
+                    Bottleneck · {bottleneck.queued} in queue
+                  </div>
+                ) : blockedNames && blockedNames.length > 0 ? (
+                  <div className="rv-chip rv-chip-blocked" style={chipStyle} title={`Blocked on ${blockedNames.join(', ')}: waiting for another item, not for a person`}>
+                    Blocked on {blockedNames.join(', ')}
                   </div>
                 ) : null}
               </div>
@@ -396,6 +523,10 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, bottleneck, 
                   tabIndex={place.hidden ? -1 : 0}
                   aria-hidden={place.hidden ? true : undefined}
                   data-item={item.id}
+                  onMouseEnter={() => setHoverId(item.id)}
+                  onMouseLeave={() => setHoverId((id) => (id === item.id ? null : id))}
+                  onFocus={() => setHoverId(item.id)}
+                  onBlur={() => setHoverId((id) => (id === item.id ? null : id))}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelect(selected ? null : item.id);

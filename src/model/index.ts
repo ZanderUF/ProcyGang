@@ -9,12 +9,12 @@ export {
   skillCounts,
   PRESET_NAMES,
   ROOT_GROUP_ID,
-  MATRIX_SPLIT_ALLOCATION,
+  PRESET_DESCRIPTIONS,
 } from './presets';
 export type { PresetName } from './presets';
 export { structureStats } from './structure';
 export type { StructureStats } from './structure';
-export { validateScenario, isScenarioLike } from './validate';
+export { validateScenario, isScenarioLike, distributionIssue } from './validate';
 export type { ValidationIssue } from './validate';
 
 /** Deep copy with a new id, traceable to the original through `basedOn`. */

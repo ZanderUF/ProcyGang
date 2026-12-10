@@ -1,32 +1,25 @@
 import { useMemo, useState } from 'react';
-import { metricValue } from '../../engine/score';
-import type { MetricKey, Scenario } from '../../engine/types';
+import type { Scenario } from '../../engine';
 import { skillLabel } from '../../model';
 import { Tag } from '../components';
 import { useRunStore } from '../run/runStore';
 import {
   formatCost,
   formatDays,
+  formatDeadline,
   formatInt,
-  formatMetric,
   formatMetricDetail,
   formatMetricShort,
   formatPercent,
-  formatWeek,
+  formatTarget,
 } from './format';
-import {
-  batchCsv,
-  batchJsonSummary,
-  loadBySkill,
-  metricLabel,
-  nearestRun,
-  shareOnScheduleAndBudget,
-  topWaits,
-  worstRun,
-} from './logic';
+import type { PanelMetricKey } from './format';
+import { batchCsv, batchJsonSummary, loadBySkill, metricLabel, nearestRun, runValue, topWaits, worstRun } from './logic';
 import type { BatchEntry } from './resultsStore';
 
 const OVERLOAD = 0.9;
+/** Peak four-week load above this means more work was on hand than the person could hold. */
+const FULL_LOAD = 1;
 
 function Bar({ share, tone }: { share: number; tone?: 'alert' | 'accent' }) {
   const width = `${(Math.min(1, Math.max(0, share)) * 100).toFixed(1)}%`;
@@ -44,8 +37,8 @@ function Bar({ share, tone }: { share: number; tone?: 'alert' | 'accent' }) {
 interface ScoreProps {
   scenario: Scenario;
   entry: BatchEntry;
-  metric: MetricKey;
-  onMetricChange: (metric: MetricKey) => void;
+  metric: PanelMetricKey;
+  onMetricChange: (metric: PanelMetricKey) => void;
 }
 
 export function ScoreSection({ scenario, entry, metric, onMetricChange }: ScoreProps) {
@@ -83,7 +76,7 @@ export function ScoreSection({ scenario, entry, metric, onMetricChange }: ScoreP
                 <span className="res-num">{Math.round(o.score)}</span>
                 <span className="res-obj-detail">
                   P{percentile} {formatMetricDetail(o.metric, o.value)}
-                  {objective ? ` · target ${formatMetric(o.metric, objective.target)}` : ''}
+                  {objective ? ` · target ${formatTarget(o.metric, objective.target)}` : ''}
                   {share !== undefined ? ` · on target in ${formatPercent(share)} of runs` : ''}
                 </span>
               </li>
@@ -100,18 +93,14 @@ export function ScoreSection({ scenario, entry, metric, onMetricChange }: ScoreP
 // ---------------------------------------------------------------------------
 
 export function OddsSection({ scenario, entry }: { scenario: Scenario; entry: BatchEntry }) {
-  const both = useMemo(
-    () => shareOnScheduleAndBudget(scenario, entry.result.summaries),
-    [scenario, entry.result.summaries],
-  );
   const rows = [
     {
       label: 'On schedule',
-      detail: `finish by ${formatWeek(scenario.project.targetDay)}`,
+      detail: `finish by ${formatDeadline(scenario.project.targetDay)}`,
       share: entry.result.probOnSchedule,
     },
     { label: 'On budget', detail: `cost up to ${formatCost(scenario.project.budget)}`, share: entry.result.probOnBudget },
-    { label: 'Both', detail: 'on schedule and on budget', share: both },
+    { label: 'Both', detail: 'on schedule and on budget', share: entry.both },
   ];
   return (
     <section className="res-section" aria-labelledby="res-odds-title">
@@ -122,7 +111,7 @@ export function OddsSection({ scenario, entry }: { scenario: Scenario; entry: Ba
         {rows.map((row) => (
           <li key={row.label} className="res-row res-row-odds">
             <span>
-              {row.label} <span className="res-sub">{row.detail}</span>
+              {row.label} <span className="res-sub res-odds-detail">{row.detail}</span>
             </span>
             <Bar share={row.share} />
             <span className="res-num">{formatPercent(row.share)}</span>
@@ -139,8 +128,8 @@ export function OddsSection({ scenario, entry }: { scenario: Scenario; entry: Ba
 
 export function LoadSection({ scenario, entry }: { scenario: Scenario; entry: BatchEntry }) {
   const groups = useMemo(
-    () => loadBySkill(scenario, entry.result.meanUtilization),
-    [scenario, entry.result.meanUtilization],
+    () => loadBySkill(scenario, entry.result.meanUtilization, entry.result.meanPeakLoad),
+    [scenario, entry.result.meanUtilization, entry.result.meanPeakLoad],
   );
   const [open, setOpen] = useState<Record<string, boolean>>({});
   return (
@@ -173,7 +162,13 @@ export function LoadSection({ scenario, entry }: { scenario: Scenario; entry: Ba
                   </button>
                   <Bar share={group.utilization} tone={over ? 'alert' : undefined} />
                   <span className={`res-num ${over ? 'res-over' : ''}`}>{formatPercent(group.utilization)}</span>
-                  {over ? <span className="res-flag">Overloaded: 90% or more</span> : null}
+                  {over ? <span className="res-flag">Working 90% of the project or more</span> : null}
+                  {group.peakLoad !== null ? (
+                    <span className={`res-peak ${group.peakLoad > FULL_LOAD ? 'is-over' : ''}`}>
+                      peak four-week load {formatPercent(group.peakLoad)}
+                      {group.peakLoad > FULL_LOAD ? ' · work queued for them' : ''}
+                    </span>
+                  ) : null}
                 </div>
                 {expanded ? (
                   <ul className="res-list res-people" id={listId}>
@@ -186,7 +181,12 @@ export function LoadSection({ scenario, entry }: { scenario: Scenario; entry: Ba
                           <span className={`res-num ${personOver ? 'res-over' : ''}`}>
                             {formatPercent(p.utilization)}
                           </span>
-                          {personOver ? <span className="res-flag">Overloaded</span> : null}
+                          {personOver ? <span className="res-flag">Working 90% or more</span> : null}
+                          {p.peakLoad !== null ? (
+                            <span className={`res-peak ${p.peakLoad > FULL_LOAD ? 'is-over' : ''}`}>
+                              peak {formatPercent(p.peakLoad)}
+                            </span>
+                          ) : null}
                         </li>
                       );
                     })}
@@ -197,7 +197,11 @@ export function LoadSection({ scenario, entry }: { scenario: Scenario; entry: Ba
           })}
         </ul>
       )}
-      <p className="res-note">Mean share of the project each person spent working, across all runs.</p>
+      <p className="res-note">
+        Bars: mean share of the project each person spent working, across all runs. Peak four-week load is their busiest
+        four weeks, counting their share of the work queued for their skill: 100% = fully busy with nothing waiting;
+        above 100%, work waited for them.
+      </p>
     </section>
   );
 }
@@ -208,8 +212,8 @@ export function LoadSection({ scenario, entry }: { scenario: Scenario; entry: Ba
 
 export function WaitsSection({ scenario, entry }: { scenario: Scenario; entry: BatchEntry }) {
   const rows = useMemo(
-    () => topWaits(scenario, entry.result.meanWaitDaysByStage, 5),
-    [scenario, entry.result.meanWaitDaysByStage],
+    () => topWaits(scenario, entry.result, 5),
+    [scenario, entry.result],
   );
   const longest = rows[0]?.days ?? 0;
   return (
@@ -221,22 +225,30 @@ export function WaitsSection({ scenario, entry }: { scenario: Scenario; entry: B
         <p className="res-note">Nothing waited for a person, a dependency or a hand-off.</p>
       ) : (
         <ol className="res-list">
-          {rows.map((row, i) => (
+          {rows.map((row) => (
             <li key={row.key} className="res-row res-row-wait">
               <span className="res-wait-name">
                 <span>
-                  {row.stageName} {i === 0 ? <Tag tone="alert">bottleneck</Tag> : null}
+                  {row.stageName} {row.bottleneck ? <Tag tone="alert">bottleneck</Tag> : null}
                 </span>
                 <span className="res-sub">{row.processName}</span>
               </span>
-              <Bar share={longest > 0 ? row.days / longest : 0} tone={i === 0 ? 'alert' : undefined} />
+              <Bar share={longest > 0 ? row.days / longest : 0} tone={row.bottleneck ? 'alert' : undefined} />
               <span className="res-num">{formatDays(row.days)}</span>
+              {row.parts ? (
+                <span className="res-wait-parts">
+                  queued {formatDays(row.parts.queued)} · blocked {formatDays(row.parts.blocked)} · hand-off{' '}
+                  {formatDays(row.parts.handoff)}
+                </span>
+              ) : null}
             </li>
           ))}
         </ol>
       )}
       <p className="res-note">
-        Mean days per run that items spent queued, blocked or in hand-off at each stage, all items added together.
+        Mean days per run that items spent queued, blocked or in hand-off at each stage, all items added together. The
+        bottleneck is the stage with the most queued days: work there waits for a person or a WIP slot, so more
+        capacity would help. Blocked and hand-off time would not shrink.
       </p>
     </section>
   );
@@ -249,7 +261,7 @@ export function WaitsSection({ scenario, entry }: { scenario: Scenario; entry: B
 interface OpenRunProps {
   scenario: Scenario;
   entry: BatchEntry;
-  metric: MetricKey;
+  metric: PanelMetricKey;
   stale: boolean;
 }
 
@@ -281,7 +293,7 @@ export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps)
             key={pick.id}
             type="button"
             className="btn res-open-btn"
-            disabled={!pick.run || stale}
+            disabled={!pick.run || stale || entry.restored}
             aria-pressed={pick.run !== null && pick.run.seed === seed}
             onClick={() => {
               if (pick.run) setSeed(pick.run.seed);
@@ -289,7 +301,7 @@ export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps)
           >
             <span>{pick.label}</span>
             <span className="res-open-detail">
-              {pick.run ? formatMetricShort(metric, metricValue(pick.run, metric)) : 'none'}
+              {pick.run ? formatMetricShort(metric, runValue(pick.run, metric)) : 'none'}
             </span>
             {pick.run ? <span className="res-open-detail">seed {pick.run.seed}</span> : null}
           </button>
@@ -297,6 +309,10 @@ export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps)
       </div>
       {stale ? (
         <p className="res-note">Re-run the batch first: these runs belong to the scenario before it was edited.</p>
+      ) : entry.restored ? (
+        <p className="res-note">
+          Re-run the batch to pick runs: these results were restored from your last session without their single runs.
+        </p>
       ) : null}
       <div className="res-open-foot">
         <span className="res-note">
@@ -366,7 +382,11 @@ function ExportBody({ scenario, entry }: { scenario: Scenario; entry: BatchEntry
   );
   return (
     <>
-      <CopyBlock label={`Runs as CSV (${formatInt(entry.result.n)} rows)`} text={csv} rows={5} />
+      {entry.restored ? (
+        <p className="res-note">Re-run the batch to export its runs as CSV: restored results have the summary only.</p>
+      ) : (
+        <CopyBlock label={`Runs as CSV (${formatInt(entry.result.n)} rows)`} text={csv} rows={5} />
+      )}
       <CopyBlock label="Summary as JSON" text={json} rows={7} />
     </>
   );

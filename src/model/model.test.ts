@@ -4,8 +4,10 @@ import type { Scenario } from '../engine/types';
 import {
   applyOrgPreset,
   isScenarioLike,
+  distributionIssue,
   makeVariant,
   newId,
+  PRESET_DESCRIPTIONS,
   PRESET_NAMES,
   sampleScenario,
   structureStats,
@@ -28,9 +30,9 @@ describe('sampleScenario', () => {
     expect(validateScenario(s)).toEqual([]);
   });
 
-  it('is a matrix organization of about ten people with hardware and digital work', () => {
+  it('is a matrix organization of eight people with hardware and digital work', () => {
     expect(s.org.preset).toBe('matrix');
-    expect(s.org.people.length).toBeGreaterThanOrEqual(9);
+    expect(s.org.people).toHaveLength(8);
     expect(s.project.deliverables.length).toBeGreaterThanOrEqual(10);
     expect(s.project.deliverables.some((d) => d.kind === 'hardware')).toBe(true);
     expect(s.project.deliverables.some((d) => d.kind === 'digital')).toBe(true);
@@ -45,9 +47,9 @@ describe('sampleScenario', () => {
     expect(s.effects).toEqual({
       handoffDelayDays: 1.5,
       handoffDefectProb: 0.05,
-      approvalDaysPerLevel: 2,
+      approvalDaysPerLevel: 3,
       switchingCost: 0.12,
-      pooledWaitDays: 2,
+      pooledWaitDays: 1,
       multitaskPenalty: 0.15,
     });
     expect(s.rules).toEqual({ assignment: 'fifo', wipPerPerson: 1 });
@@ -59,6 +61,17 @@ describe('sampleScenario', () => {
       'escapedDefects',
       'peakUtilization',
     ]);
+  });
+
+  it('has one finish target: the scorecard objective is the project target day', () => {
+    const finish = s.scorecard.objectives.find((o) => o.metric === 'finishDay')!;
+    expect(finish.target).toBe(s.project.targetDay);
+    const cost = s.scorecard.objectives.find((o) => o.metric === 'cost')!;
+    expect(cost.target).toBeLessThanOrEqual(s.project.budget);
+  });
+
+  it('records its inputs as template values', () => {
+    expect(s.sources).toEqual({ '*': { source: 'template', note: expect.any(String) } });
   });
 
   it('returns an independent copy each call', () => {
@@ -80,13 +93,14 @@ describe('sampleScenario', () => {
 describe('applyOrgPreset', () => {
   const s = sampleScenario();
   const identity = (x: Scenario) =>
-    x.org.people.map(({ id, name, skill, level, variability, errorFactor, costPerDay }) => ({
+    x.org.people.map(({ id, name, skill, level, variability, errorFactor, allocation, costPerDay }) => ({
       id,
       name,
       skill,
       level,
       variability,
       errorFactor,
+      allocation,
       costPerDay,
     }));
 
@@ -120,7 +134,44 @@ describe('applyOrgPreset', () => {
     expect(o.groups[1]!.name).toBe('Sensor module rev B team');
     expect(o.groups[1]!.canApproveGates).toBe(true);
     expect(o.people.every((p) => p.groupId === o.groups[1]!.id)).toBe(true);
-    expect(o.people.every((p) => p.allocation === 1 && !p.shared && !p.secondLeadGroupId)).toBe(true);
+    expect(o.people.every((p) => !p.shared && !p.secondLeadGroupId)).toBe(true);
+  });
+
+  it('changes structure only: allocations survive every preset, so capacity is the same', () => {
+    const edited = structuredClone(s);
+    edited.org.people[0]!.allocation = 0.35;
+    const capacity = (x: Scenario) => x.org.people.map((p) => p.allocation);
+    for (const preset of PRESET_NAMES) {
+      expect(capacity(applyOrgPreset(edited, preset))).toEqual(capacity(edited));
+      expect(PRESET_DESCRIPTIONS[preset].length).toBeGreaterThan(20);
+    }
+    // the sample has two half-time people, and the matrix does not cut anyone further
+    expect(capacity(s)).toEqual([1, 0.5, 1, 0.5, 1, 1, 1, 1]);
+  });
+
+  it('gives every distinct skill its own group, even when the names differ only in case or punctuation', () => {
+    const odd = structuredClone(s);
+    odd.org.people[0]!.skill = 'C++';
+    odd.org.people[1]!.skill = 'C#';
+    odd.org.people[2]!.skill = 'Test';
+    for (const preset of PRESET_NAMES) {
+      const out = applyOrgPreset(odd, preset);
+      const ids = out.org.groups.map((g) => g.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(validateScenario(out).filter((i) => /More than one group/.test(i.message))).toEqual([]);
+      expect(applyOrgPreset(out, preset)).toEqual(out);
+    }
+    const fn = applyOrgPreset(odd, 'functional').org;
+    expect(fn.groups.map((g) => g.id)).toEqual([
+      'g-root', 'g-fn-c', 'g-fn-c-2', 'g-fn-test', 'g-fn-mechanical', 'g-fn-firmware', 'g-fn-test-2', 'g-fn-systems',
+    ]);
+    const group = (name: string) => fn.people.find((p) => p.name === name)!.groupId;
+    expect(group('Electrical 1')).toBe('g-fn-c');
+    expect(group('Electrical 2')).toBe('g-fn-c-2');
+    expect(group('Mechanical 1')).toBe('g-fn-test');
+    expect(group('Test 1')).toBe('g-fn-test-2');
+    const pools = applyOrgPreset(odd, 'hybrid').org.groups.filter((g) => g.kind === 'pool').map((g) => g.id);
+    expect(new Set(pools).size).toBe(pools.length);
   });
 
   it('functional: one group per skill, one-person skills are shared', () => {
@@ -134,20 +185,15 @@ describe('applyOrgPreset', () => {
     ]);
     expect(o.groups.every((g) => g.kind === 'root' || !g.canApproveGates)).toBe(true);
     expect(o.people.filter((p) => p.shared).map((p) => p.name)).toEqual(['Test 1', 'Systems 1']);
-    expect(o.people.every((p) => p.allocation === 1 && !p.secondLeadGroupId)).toBe(true);
+    expect(o.people.every((p) => !p.secondLeadGroupId)).toBe(true);
   });
 
-  it('matrix: everyone has the project as second lead; first of each multi-person skill is split', () => {
+  it('matrix: everyone has the project as second lead; nobody loses allocation', () => {
     const o = applyOrgPreset(s, 'matrix').org;
     const project = o.groups.find((g) => g.kind === 'project');
     expect(project?.name).toBe('Sensor module rev B');
     expect(o.people.every((p) => p.secondLeadGroupId === project?.id)).toBe(true);
-    expect(o.people.filter((p) => p.allocation === 0.6).map((p) => p.name)).toEqual([
-      'Electrical 1',
-      'Mechanical 1',
-      'Firmware 1',
-    ]);
-    expect(o.people.filter((p) => p.allocation !== 0.6).every((p) => p.allocation === 1)).toBe(true);
+    expect(o.people.map((p) => p.allocation)).toEqual(s.org.people.map((p) => p.allocation));
     expect(o.people.filter((p) => p.shared).map((p) => p.name)).toEqual(['Test 1', 'Systems 1']);
   });
 
@@ -159,9 +205,9 @@ describe('applyOrgPreset', () => {
       'Test pool',
       'Systems pool',
     ]);
-    expect(o.people.filter((p) => p.groupId === team?.id)).toHaveLength(8);
+    expect(o.people.filter((p) => p.groupId === team?.id)).toHaveLength(6);
     expect(o.people.filter((p) => p.shared).map((p) => p.name)).toEqual(['Test 1', 'Systems 1']);
-    expect(o.people.every((p) => p.allocation === 1 && !p.secondLeadGroupId)).toBe(true);
+    expect(o.people.every((p) => !p.secondLeadGroupId)).toBe(true);
   });
 
   it('approval levels are 1 / 2 / 3 for product / functional / matrix', () => {
@@ -203,7 +249,7 @@ describe('structureStats', () => {
 
   it('reports two leads, shared people, approval levels and group count', () => {
     expect(stats('matrix')).toMatchObject({
-      peopleWithTwoLeads: 10,
+      peopleWithTwoLeads: 8,
       sharedPeople: 2,
       maxApprovalLevels: 3,
       groups: 6,
@@ -224,12 +270,26 @@ describe('structureStats', () => {
   });
 });
 
+describe('structureStats with a second lead in the primary group', () => {
+  it('does not count that person as having two leads', () => {
+    const s = applyOrgPreset(sampleScenario(), 'functional');
+    s.org.people[0]!.secondLeadGroupId = s.org.people[0]!.groupId;
+    expect(structureStats(s).peopleWithTwoLeads).toBe(0);
+    const issues = validateScenario(s);
+    expect(issues.filter((i) => i.level === 'error')).toEqual([]);
+    expect(issues).toEqual([
+      { level: 'warning', message: expect.stringMatching(/counts as one lead/), path: 'org.people.p-electrical-1.secondLeadGroupId' },
+    ]);
+  });
+});
+
+const expectError = (s: Scenario, pattern: RegExp, path?: string) => {
+  const found = errorsOf(s).filter((i) => pattern.test(i.message));
+  expect(found.length, `no error matching ${pattern} in ${JSON.stringify(errorsOf(s))}`).toBeGreaterThan(0);
+  if (path !== undefined) expect(found.map((i) => i.path)).toContain(path);
+};
+
 describe('validateScenario', () => {
-  const expectError = (s: Scenario, pattern: RegExp, path?: string) => {
-    const found = errorsOf(s).filter((i) => pattern.test(i.message));
-    expect(found.length, `no error matching ${pattern} in ${JSON.stringify(errorsOf(s))}`).toBeGreaterThan(0);
-    if (path !== undefined) expect(found.map((i) => i.path)).toContain(path);
-  };
 
   it('unknown processId', () => {
     expectError(
@@ -399,7 +459,175 @@ describe('validateScenario', () => {
   });
 });
 
+describe('validateScenario: numbers the simulation cannot use', () => {
+  const pathsOf = (s: Scenario) => validateScenario(s).filter((i) => i.level === 'error').map((i) => i.path);
+  const stage0 = (s: Scenario) => s.processes[0]!.stages[1]!; // Schematic & layout
+  const person0 = (s: Scenario) => s.org.people[0]!;
+
+  it('the imported file from the bug report is refused field by field', () => {
+    const s = mutate((x) => {
+      x.effects = {
+        handoffDelayDays: -100,
+        handoffDefectProb: 9,
+        approvalDaysPerLevel: -50,
+        switchingCost: 5,
+        pooledWaitDays: 2,
+        multitaskPenalty: -3,
+      };
+      x.seed = 1.5;
+      x.project.targetDay = -5;
+      x.project.budget = -1;
+      stage0(x).effort = { kind: 'triangular', min: 5, mode: 1, max: 2 };
+    });
+    expect(pathsOf(s).sort()).toEqual(
+      [
+        'org.effects.handoffDelayDays',
+        'org.effects.handoffDefectProb',
+        'org.effects.approvalDaysPerLevel',
+        'org.effects.switchingCost',
+        'org.effects.multitaskPenalty',
+        'seed',
+        'project.targetDay',
+        'project.budget',
+        'processes.hw-board.stages.hw-schematic.effort',
+      ].sort(),
+    );
+  });
+
+  it.each([
+    ['handoffDelayDays', NaN],
+    ['handoffDelayDays', Infinity],
+    ['approvalDaysPerLevel', -1],
+    ['pooledWaitDays', Infinity],
+    ['switchingCost', 2],
+    ['switchingCost', -3],
+    ['switchingCost', NaN],
+    ['handoffDefectProb', 1.01],
+    ['multitaskPenalty', 1.5],
+  ] as const)('effects.%s = %s is an error', (key, value) => {
+    expect(pathsOf(mutate((x) => (x.effects[key] = value)))).toEqual([`org.effects.${key}`]);
+  });
+
+  it('accepts the ends of the ranges', () => {
+    const s = mutate((x) => {
+      x.effects = { handoffDelayDays: 0, handoffDefectProb: 1, approvalDaysPerLevel: 0, switchingCost: 1, pooledWaitDays: 0, multitaskPenalty: 1 };
+      x.seed = 0;
+      x.project.budget = 0;
+      stage0(x).effort = { kind: 'triangular', min: 0, mode: 0, max: 0 };
+      stage0(x).reworkEffortFactor = 0;
+      person0(x).variability = 0;
+      person0(x).errorFactor = 0;
+      person0(x).costPerDay = 0;
+    });
+    expect(errorsOf(s)).toEqual([]);
+  });
+
+  it.each([
+    [{ kind: 'fixed', value: -1 }, /negative/],
+    [{ kind: 'fixed', value: NaN }, /number/],
+    [{ kind: 'triangular', min: 5, mode: -3, max: 1 }, /minimum ≤ most likely ≤ maximum/],
+    [{ kind: 'triangular', min: 0, mode: 1e9, max: 1 }, /minimum ≤ most likely ≤ maximum/],
+    [{ kind: 'triangular', min: -1, mode: 1, max: 2 }, /negative/],
+    [{ kind: 'triangular', min: 1, mode: 2, max: Infinity }, /numbers/],
+    [{ kind: 'lognormal', median: NaN, sigma: NaN }, /numbers/],
+    [{ kind: 'lognormal', median: 0, sigma: 0.3 }, /above 0/],
+    [{ kind: 'lognormal', median: 5, sigma: -0.1 }, /negative/],
+  ] as const)('a malformed estimate %o is an error on the effort and on the lead time', (dist, pattern) => {
+    expect(distributionIssue(dist)).toMatch(pattern);
+    expectError(mutate((x) => (stage0(x).effort = dist)), pattern, 'processes.hw-board.stages.hw-schematic.effort');
+    expectError(mutate((x) => (x.processes[0]!.stages[3]!.leadTime = dist)), pattern, 'processes.hw-board.stages.hw-fab.leadTime');
+  });
+
+  it('well-formed estimates have no issue', () => {
+    expect(distributionIssue({ kind: 'fixed', value: 0 })).toBeUndefined();
+    expect(distributionIssue({ kind: 'triangular', min: 1, mode: 1, max: 1 })).toBeUndefined();
+    expect(distributionIssue({ kind: 'lognormal', median: 15, sigma: 0 })).toBeUndefined();
+  });
+
+  it.each([NaN, Infinity, -1, 'fast' as unknown as number])('reworkEffortFactor %s', (value) => {
+    expect(pathsOf(mutate((x) => (stage0(x).reworkEffortFactor = value)))).toEqual([
+      'processes.hw-board.stages.hw-schematic.reworkEffortFactor',
+    ]);
+  });
+
+  it('material cost, stage kind and WIP limit', () => {
+    expect(pathsOf(mutate((x) => (x.processes[0]!.stages[3]!.materialCost = -5)))).toEqual(['processes.hw-board.stages.hw-fab.materialCost']);
+    expect(pathsOf(mutate((x) => (x.processes[0]!.stages[3]!.materialCost = NaN)))).toEqual(['processes.hw-board.stages.hw-fab.materialCost']);
+    expect(pathsOf(mutate((x) => (stage0(x).wipLimit = Infinity)))).toEqual(['processes.hw-board.stages.hw-schematic.wipLimit']);
+    expect(pathsOf(mutate((x) => (x.processes[0]!.stages[2]!.kind = 'bogus' as 'gate')))).toEqual(['processes.hw-board.stages.hw-review.kind']);
+  });
+
+  it('person variability, error factor, cost and level', () => {
+    const base = 'org.people.p-electrical-1';
+    expect(pathsOf(mutate((x) => (person0(x).variability = Infinity)))).toEqual([`${base}.variability`]);
+    expect(pathsOf(mutate((x) => (person0(x).variability = -0.1)))).toEqual([`${base}.variability`]);
+    expect(pathsOf(mutate((x) => (person0(x).errorFactor = -1)))).toEqual([`${base}.errorFactor`]);
+    expect(pathsOf(mutate((x) => (person0(x).costPerDay = NaN)))).toEqual([`${base}.costPerDay`]);
+    expect(pathsOf(mutate((x) => (person0(x).level = Infinity)))).toEqual([`${base}.level`]);
+    const wild = mutate((x) => (person0(x).variability = 1000));
+    expect(errorsOf(wild)).toEqual([]);
+    expect(warningsOf(wild).map((i) => i.path)).toEqual([`${base}.variability`]);
+  });
+
+  it('deliverable size and build quantity', () => {
+    expect(pathsOf(mutate((x) => (x.project.deliverables[0]!.size = Infinity)))).toEqual(['deliverables.req-spec.size']);
+    expect(pathsOf(mutate((x) => (x.project.deliverables[0]!.size = 0)))).toEqual(['deliverables.req-spec.size']);
+    expect(pathsOf(mutate((x) => (x.project.deliverables[2]!.buildQuantity = 0)))).toEqual(['deliverables.main-board.buildQuantity']);
+    expect(pathsOf(mutate((x) => (x.project.deliverables[2]!.buildQuantity = 5)))).toEqual([]);
+  });
+
+  it('rules', () => {
+    expect(pathsOf(mutate((x) => (x.rules.assignment = 'bogus' as 'fifo')))).toEqual(['rules.assignment']);
+    expect(pathsOf(mutate((x) => (x.rules.wipPerPerson = Infinity)))).toEqual(['rules.wipPerPerson']);
+    expect(pathsOf(mutate((x) => (x.rules.wipPerPerson = NaN)))).toEqual(['rules.wipPerPerson']);
+  });
+
+  it('seed, target day and budget', () => {
+    expect(pathsOf(mutate((x) => (x.seed = -1)))).toEqual(['seed']);
+    expect(pathsOf(mutate((x) => (x.seed = 2 ** 60)))).toEqual(['seed']);
+    expect(pathsOf(mutate((x) => (x.project.targetDay = 0)))).toEqual(['project.targetDay']);
+    expect(pathsOf(mutate((x) => (x.project.budget = NaN)))).toEqual(['project.budget']);
+  });
+
+  it('gate variability constant', () => {
+    expect(pathsOf(mutate((x) => (x.constants = { gateVariability: -1 })))).toEqual(['constants.gateVariability']);
+    expect(pathsOf(mutate((x) => (x.constants = { gateVariability: 0.5 })))).toEqual([]);
+  });
+
+  it('scorecard: percentile, metric, duplicate ids and numbers', () => {
+    expect(pathsOf(mutate((x) => (x.scorecard.percentile = 75 as 80)))).toEqual(['scorecard.percentile']);
+    expect(pathsOf(mutate((x) => (x.scorecard.objectives[1]!.metric = 'bogus' as 'cost')))).toEqual(['scorecard.objectives.obj-finish.metric']);
+    expect(pathsOf(mutate((x) => (x.scorecard.objectives[1]!.worst = NaN)))).toEqual(['scorecard.objectives.obj-finish.worst']);
+    expect(pathsOf(mutate((x) => (x.scorecard.objectives[1]!.target = Infinity)))).toContain('scorecard.objectives.obj-finish.target');
+    expect(pathsOf(mutate((x) => (x.scorecard.objectives[1]!.weight = NaN)))).toEqual(['scorecard.objectives.obj-finish.weight']);
+    const dup = mutate((x) => x.scorecard.objectives.push({ ...x.scorecard.objectives[0]!, weight: -5 }));
+    expect(pathsOf(dup)).toEqual(['scorecard.objectives.obj-prototype']);
+    expect(warningsOf(dup).map((i) => i.path)).toEqual(['scorecard.objectives.obj-prototype.weight']);
+  });
+});
+
 describe('isScenarioLike', () => {
+  it('type-checks optional fields, so text in a numeric field is refused', () => {
+    const edit = (fn: (x: Record<string, any>) => void): unknown => {
+      const x = JSON.parse(JSON.stringify(sampleScenario())) as Record<string, any>;
+      fn(x);
+      return x;
+    };
+    expect(isScenarioLike(edit(() => undefined))).toBe(true);
+    expect(isScenarioLike(edit((x) => (x.processes[0].stages[1].reworkEffortFactor = 'fast')))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.processes[0].stages[1].defectProb = '0.3')))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.processes[0].stages[1].effort = { kind: 'triangular', min: 1 })))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.processes[0].stages[1].effort = 'long')))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.processes[0].stages[3].leadTime = { kind: 'weibull' })))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.processes[0].stages[1].skill = 7)))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.project.deliverables[0].buildQuantity = 'many')))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.org.people[0].shared = 'yes')))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.org.people[0].secondLeadGroupId = 3)))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.constants = { gateVariability: 'wide' })))).toBe(false);
+    expect(isScenarioLike(edit((x) => (x.sources = { '*': 'template' })))).toBe(false);
+    expect(isScenarioLike(edit((x) => delete x.sources))).toBe(true);
+  });
+
   it('rejects other schema versions and malformed data', () => {
     expect(isScenarioLike({ ...sampleScenario(), schemaVersion: 2 })).toBe(false);
     expect(isScenarioLike(null)).toBe(false);

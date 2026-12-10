@@ -266,3 +266,54 @@
 .res-export-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
 .res-export-actions { display: flex; align-items: center; gap: 8px; }
 .res-export-block .textarea { white-space: pre; overflow: auto; resize: vertical; }
+
+/* Comparison pinned under the score */
+.res-compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--ground);
+  min-width: 0;
+}
+.res-compare-card-title { margin: 0; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--muted); }
+.res-compare-card-title b { color: var(--ink); font-weight: 600; }
+.res-compare-card-list { gap: 6px; }
+.res-compare-item { display: flex; flex-direction: column; gap: 1px; }
+.res-compare-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 14px; line-height: 20px; }
+.res-compare-head .res-num { font-size: 13px; }
+.res-compare-why { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
+.res-compare-why b { font-weight: 600; color: var(--ink); }
+.res-compare-card .res-note a { color: var(--ink); }
+
+/* What differs */
+.res-diff-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.res-diff { table-layout: fixed; }
+.res-diff thead td { width: 84px; border-bottom: 1px solid var(--border-soft); }
+.res-diff thead th.is-num { white-space: normal; overflow-wrap: break-word; vertical-align: bottom; color: var(--ink); font-size: 11px; font-weight: 600; line-height: 14px; }
+.res-diff-ref { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
+.res-diff th, .res-diff td { padding-left: 4px; }
+.res-diff th:first-child { padding-left: 8px; }
+.res-diff tbody tr { cursor: default; }
+.res-diff tbody tr:hover { background: none; }
+.res-diff tbody th[title] { text-decoration: underline dotted var(--line); text-underline-offset: 3px; cursor: help; }
+.res-diff th, .res-diff td { padding-top: 4px; padding-bottom: 4px; }
+.res-diff-group th { padding-top: 10px; font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); }
+.res-diff-delta { display: block; font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 400; color: var(--muted); }
+.res-diff-delta.is-changed { color: var(--ink); font-weight: 600; }
+
+/* Percentiles under the histogram */
+.res-percentiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
+.res-percentiles div { display: flex; flex-direction: column; min-width: 0; }
+.res-percentiles dt { font-family: var(--font-mono); font-size: 11px; line-height: 14px; color: var(--muted); }
+.res-percentiles dd { margin: 0; display: flex; flex-direction: column; font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
+.res-percentiles dd b { font-weight: 600; white-space: nowrap; }
+.res-percentiles dd span { font-size: 11px; line-height: 14px; color: var(--muted); }
+
+/* Load and wait details */
+.res-peak { grid-column: 1 / -1; font-size: 12px; line-height: 16px; color: var(--muted); }
+.res-peak.is-over { color: var(--alert); font-weight: 500; }
+.res-row-load:not(.res-row-person) > .res-peak { padding-left: 17px; }
+.res-wait-parts { grid-column: 1 / -1; font-size: 12px; line-height: 16px; color: var(--muted); }
+.res-odds-detail { display: block; line-height: 16px; }

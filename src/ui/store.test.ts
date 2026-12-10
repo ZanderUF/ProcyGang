@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { sampleScenario } from '../model';
-import { HISTORY_LIMIT, useAppStore } from './store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sampleScenario, validateScenario } from '../model';
+import { HISTORY_LIMIT, STORAGE_KEY, useAppStore } from './store';
 
 const st = () => useAppStore.getState();
 const active = () => st().scenarios.find((s) => s.id === st().activeId)!;
@@ -9,7 +9,8 @@ beforeEach(() => st().resetToSample());
 
 describe('store', () => {
   it('starts with the sample and a product-team variant', () => {
-    expect(st().scenarios.map((s) => s.name)).toEqual(['Sensor module rev B', 'Product team']);
+    expect(st().scenarios.map((s) => s.name)).toEqual(['Matrix', 'Product team']);
+    expect(st().scenarios.map((s) => s.project.name)).toEqual([sampleScenario().project.name, sampleScenario().project.name]);
     expect(st().scenarios.map((s) => s.org.preset)).toEqual(['matrix', 'product']);
     expect(st().scenarios[1]!.basedOn).toBe(st().scenarios[0]!.id);
     expect(st().activeId).toBe(st().scenarios[0]!.id);
@@ -87,20 +88,135 @@ describe('store', () => {
 
   it('exports and imports, refusing bad input', () => {
     const json = st().exportScenario(st().activeId);
-    expect(JSON.parse(json)).toEqual(sampleScenario());
+    expect(JSON.parse(json)).toEqual({ ...sampleScenario(), name: 'Matrix' });
     const res = st().importScenario(json);
     expect(res.ok).toBe(true);
     expect(st().scenarios).toHaveLength(3);
     expect(active().id).not.toBe(sampleScenario().id);
-    expect(active().name).toBe('Sensor module rev B (2)');
+    expect(active().name).toBe('Matrix (2)');
+    // The import is remembered until the user moves on, so the view can confirm it.
+    expect(st().lastImport).toEqual({ id: active().id, name: 'Matrix (2)' });
+    st().setView('setup');
+    expect(st().lastImport).toBeNull();
 
     expect(st().importScenario('{not json')).toMatchObject({ ok: false });
     expect(st().importScenario('{"a":1}')).toMatchObject({ ok: false });
-    expect(st().importScenario(JSON.stringify({ ...sampleScenario(), schemaVersion: 2 }))).toMatchObject({ ok: false });
+    expect(st().importScenario(JSON.stringify({ ...sampleScenario(), schemaVersion: 2 }))).toEqual({
+      ok: false,
+      error: 'This file is schema version 2; this build reads version 1.',
+    });
+    expect(st().importScenario('{"schemaVersion":"1"}')).toEqual({
+      ok: false,
+      error: 'schemaVersion must be the number 1.',
+    });
     const broken = sampleScenario();
     broken.project.deliverables[0]!.processId = 'nope';
     const r = st().importScenario(JSON.stringify(broken));
     expect(r.ok).toBe(false);
     expect(st().scenarios).toHaveLength(3);
+  });
+
+  it('renaming to a name another scenario has appends a number', () => {
+    const [a, b] = st().scenarios;
+    st().renameScenario(b!.id, a!.name);
+    expect(st().scenarios[1]!.name).toBe(`${a!.name} (2)`);
+    // Renaming to its own name is a no-op, not "(2)".
+    const before = st().scenarios[0];
+    st().renameScenario(a!.id, a!.name);
+    expect(st().scenarios[0]).toBe(before);
+  });
+
+  it('duplicates without piling up suffixes', () => {
+    const first = st().activeId;
+    st().duplicateScenario(first);
+    expect(active().name).toBe('Matrix copy');
+    expect(active().basedOn).toBe(first);
+    st().duplicateScenario(st().activeId);
+    expect(active().name).toBe('Matrix copy (2)');
+    st().duplicateScenario(st().activeId);
+    expect(active().name).toBe('Matrix copy (3)');
+    expect(st().duplicateScenario('nope')).toBe('');
+  });
+
+  it('creates a new scenario that is ready to run and is not a copy', () => {
+    const id = st().newScenario();
+    expect(st().activeId).toBe(id);
+    const s = active();
+    expect(s.name).toBe('New scenario');
+    expect(s.basedOn).toBeNull();
+    expect(s.project.deliverables).toHaveLength(1);
+    expect(s.processes).toHaveLength(1);
+    expect(s.scorecard.objectives.length).toBeGreaterThan(0);
+    // One person for every skill a stage needs.
+    const needed = new Set(s.processes.flatMap((p) => p.stages.map((x) => x.skill)).filter(Boolean));
+    expect(new Set(s.org.people.map((p) => p.skill))).toEqual(needed);
+    expect(validateScenario(s).filter((i) => i.level === 'error')).toEqual([]);
+    st().newScenario();
+    expect(active().name).toBe('New scenario (2)');
+    // Ids are not shared between two new scenarios.
+    expect(active().processes[0]!.id).not.toBe(s.processes[0]!.id);
+  });
+});
+
+describe('persistence', () => {
+  const data = new Map<string, string>();
+  const fakeStorage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+  };
+
+  beforeEach(() => {
+    data.clear();
+    vi.stubGlobal('localStorage', fakeStorage);
+    vi.resetModules();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const fresh = async () => (await import('./store')).useAppStore;
+
+  it('a reload keeps every edit, including ones made while the scenario has errors', async () => {
+    const store = await fresh();
+    const id = store.getState().activeId;
+    // Break the scenario: a deliverable that uses a process that does not exist.
+    store.getState().updateScenario(id, (s) => ({
+      ...s,
+      project: {
+        ...s.project,
+        deliverables: s.project.deliverables.map((d, i) => (i === 0 ? { ...d, processId: 'nope' } : d)),
+      },
+    }));
+    const broken = store.getState().scenarios[0]!;
+    expect(validateScenario(broken).some((i) => i.level === 'error')).toBe(true);
+    // A later, unrelated edit made while the error is still there.
+    store.getState().updateScenario(id, (s) => ({ ...s, project: { ...s.project, name: 'ZZZ renamed' } }));
+    const edited = store.getState().scenarios;
+    expect(JSON.parse(data.get(STORAGE_KEY)!).scenarios).toEqual(JSON.parse(JSON.stringify(edited)));
+
+    vi.resetModules();
+    const reloaded = await fresh();
+    expect(reloaded).not.toBe(store);
+    const again = reloaded.getState().scenarios;
+    expect(again).toEqual(JSON.parse(JSON.stringify(edited)));
+    expect(again[0]!.project.name).toBe('ZZZ renamed');
+    expect(again[0]!.project.deliverables[0]!.processId).toBe('nope');
+    expect(reloaded.getState().activeId).toBe(id);
+  });
+
+  it('discards saved data that is not a scenario and falls back to the sample', async () => {
+    const good = { ...sampleScenario(), id: 'kept', name: 'Kept' };
+    data.set(
+      STORAGE_KEY,
+      JSON.stringify({ version: 1, scenarios: [{ junk: true }, good, good], activeId: 'gone', view: 'org' }),
+    );
+    const store = await fresh();
+    expect(store.getState().scenarios.map((s) => s.id)).toEqual(['kept']);
+    expect(store.getState().activeId).toBe('kept');
+    expect(store.getState().view).toBe('org');
+
+    data.set(STORAGE_KEY, '{broken');
+    vi.resetModules();
+    const fallback = await fresh();
+    expect(fallback.getState().scenarios.map((s) => s.name)).toEqual(['Matrix', 'Product team']);
   });
 });

@@ -1,6 +1,13 @@
 import type { MilestoneCondition, Scenario } from '../../engine/types';
 import { SelectField, TextField } from '../components';
-import { addMilestone, patchMilestone, removeMilestone } from './setupEdits';
+import {
+  addFirstPrototype,
+  addMilestone,
+  firstPrototypeMilestone,
+  needsFirstPrototype,
+  patchMilestone,
+  removeMilestone,
+} from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
 import type { EditorProps } from './shared';
 
@@ -12,6 +19,7 @@ function stagesOf(scenario: Scenario, deliverableId: string) {
 export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
   const { milestones, deliverables } = scenario.project;
   const deliverableOptions = deliverables.map((d) => ({ value: d.id, label: d.name }));
+  const firstPrototype = firstPrototypeMilestone(scenario);
   return (
     <>
       <h2>Milestones</h2>
@@ -34,8 +42,8 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
                 onCommit={(name) => update((s) => patchMilestone(s, m.id, { name }))}
               />
               <span className="muted grow" style={{ paddingBottom: 8 }}>
-                id <span className="mono">{m.id}</span>
-                {scored.length > 0 ? ` · scored by “${scored.map((o) => o.label).join('”, “')}”` : ''}
+                {scored.length > 0 ? `Scored by “${scored.map((o) => o.label).join('”, “')}”` : 'Not scored'}
+                {firstPrototype?.id === m.id ? ' · the first prototype' : ''}
               </span>
               <button
                 type="button"
@@ -109,10 +117,21 @@ export function MilestonesEditor({ scenario, issues, update }: EditorProps) {
         );
       })}
       {milestones.length === 0 ? <div className="card muted">No milestones yet.</div> : null}
-      <div>
+      <div className="row" style={{ alignItems: 'center' }}>
         <button type="button" className="btn" onClick={() => update((s) => addMilestone(s))}>
           Add milestone
         </button>
+        {needsFirstPrototype(scenario) ? (
+          <>
+            <button type="button" className="btn" onClick={() => update((s) => addFirstPrototype(s))}>
+              Add first prototype
+            </button>
+            <span className="muted">
+              This project builds hardware but has no “First prototype” milestone. Adding it uses the last test stage
+              of each hardware item.
+            </span>
+          </>
+        ) : null}
       </div>
     </>
   );

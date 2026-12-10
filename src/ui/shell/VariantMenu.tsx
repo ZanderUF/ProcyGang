@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import type { Scenario } from '../../engine/types';
 import { TextField } from '../components';
 import { useAppStore } from '../store';
 
@@ -10,12 +11,28 @@ const PRESET_LABEL: Record<string, string> = {
   custom: 'custom structure',
 };
 
-/** Lists the scenarios (variants) to switch between, with add, duplicate, rename and delete. */
+/** Scenarios grouped by the project they describe, in order of first appearance. */
+export function groupByProject(scenarios: readonly Scenario[]): { project: string; variants: Scenario[] }[] {
+  const groups = new Map<string, Scenario[]>();
+  for (const s of scenarios) {
+    const key = s.project.name.trim() || 'Unnamed project';
+    const list = groups.get(key);
+    if (list) list.push(s);
+    else groups.set(key, [s]);
+  }
+  return [...groups].map(([project, variants]) => ({ project, variants }));
+}
+
+/**
+ * Lists the scenarios to switch between, grouped as project > variants, with
+ * new, duplicate, rename and delete.
+ */
 export function VariantMenu() {
   const scenarios = useAppStore((s) => s.scenarios);
   const activeId = useAppStore((s) => s.activeId);
   const setActive = useAppStore((s) => s.setActive);
-  const addVariant = useAppStore((s) => s.addVariant);
+  const duplicateScenario = useAppStore((s) => s.duplicateScenario);
+  const newScenario = useAppStore((s) => s.newScenario);
   const renameScenario = useAppStore((s) => s.renameScenario);
   const deleteScenario = useAppStore((s) => s.deleteScenario);
   const resetToSample = useAppStore((s) => s.resetToSample);
@@ -52,7 +69,6 @@ export function VariantMenu() {
     }
   }, [open]);
 
-  const active = scenarios.find((s) => s.id === activeId);
   const toDelete = confirm?.kind === 'delete' ? scenarios.find((s) => s.id === confirm.id) : undefined;
 
   return (
@@ -68,70 +84,77 @@ export function VariantMenu() {
         Variants ({scenarios.length}) <span aria-hidden="true">▾</span>
       </button>
       {open ? (
-        <div className="variant-menu" role="group" aria-label="Scenario variants">
-          <h2 className="section-title">Scenario variants</h2>
-          <ul className="variant-list">
-            {scenarios.map((s) => (
-              <li key={s.id} className="variant-row">
-                {renaming === s.id ? (
-                  <div style={{ flex: 1 }}>
-                    <TextField
-                      label={`New name for ${s.name}`}
-                      hideLabel
-                      required
-                      value={s.name}
-                      onCommit={(name) => {
-                        renameScenario(s.id, name);
-                        setRenaming(null);
-                      }}
-                    />
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="variant-pick"
-                    aria-current={s.id === activeId ? 'true' : undefined}
-                    onClick={() => {
-                      setActive(s.id);
-                      setOpen(false);
-                    }}
-                  >
-                    <span>
-                      {s.name}
-                      {s.id === activeId ? ' (editing)' : ''}
-                    </span>
-                    <small>{PRESET_LABEL[s.org.preset] ?? s.org.preset}</small>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  aria-label={`Duplicate ${s.name}`}
-                  onClick={() => addVariant(s.id, `${s.name} copy`)}
-                >
-                  Duplicate
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  aria-label={renaming === s.id ? `Stop renaming ${s.name}` : `Rename ${s.name}`}
-                  onClick={() => setRenaming(renaming === s.id ? null : s.id)}
-                >
-                  {renaming === s.id ? 'Done' : 'Rename'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-small btn-danger"
-                  aria-label={`Delete ${s.name}`}
-                  disabled={scenarios.length <= 1}
-                  title={scenarios.length <= 1 ? 'The last scenario cannot be deleted' : undefined}
-                  onClick={() => setConfirm({ kind: 'delete', id: s.id })}
-                >
-                  Delete
-                </button>
-              </li>
-            ))}
-          </ul>
+        <div className="variant-menu" role="group" aria-label="Scenarios and their variants">
+          {groupByProject(scenarios).map((group) => (
+            <Fragment key={group.project}>
+              <h2 className="section-title variant-project">
+                {group.project} <span>· {group.variants.length === 1 ? '1 variant' : `${group.variants.length} variants`}</span>
+              </h2>
+              <ul className="variant-list">
+                {group.variants.map((s) => (
+                  <li key={s.id} className="variant-row">
+                    {renaming === s.id ? (
+                      <div style={{ flex: 1 }}>
+                        <TextField
+                          label={`New name for ${s.name}`}
+                          hideLabel
+                          required
+                          value={s.name}
+                          onCommit={(name) => {
+                            renameScenario(s.id, name);
+                            setRenaming(null);
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="variant-pick"
+                        aria-current={s.id === activeId ? 'true' : undefined}
+                        onClick={() => {
+                          setActive(s.id);
+                          setOpen(false);
+                        }}
+                      >
+                        <span>
+                          {s.name}
+                          {s.id === activeId ? ' (editing)' : ''}
+                        </span>
+                        <small>{PRESET_LABEL[s.org.preset] ?? s.org.preset}</small>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`Duplicate ${s.name}`}
+                      title="Copy as a new variant of the same project, to change and compare"
+                      onClick={() => duplicateScenario(s.id)}
+                    >
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={renaming === s.id ? `Stop renaming ${s.name}` : `Rename ${s.name}`}
+                      onClick={() => setRenaming(renaming === s.id ? null : s.id)}
+                    >
+                      {renaming === s.id ? 'Done' : 'Rename'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small btn-danger"
+                      aria-label={`Delete ${s.name}`}
+                      disabled={scenarios.length <= 1}
+                      title={scenarios.length <= 1 ? 'The last scenario cannot be deleted' : undefined}
+                      onClick={() => setConfirm({ kind: 'delete', id: s.id })}
+                    >
+                      Delete
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Fragment>
+          ))}
           {toDelete ? (
             <div className="variant-confirm" role="alertdialog" aria-label="Confirm delete">
               <span>
@@ -157,7 +180,7 @@ export function VariantMenu() {
           {confirm?.kind === 'reset' ? (
             <div className="variant-confirm" role="alertdialog" aria-label="Confirm reset">
               <span>
-                Replace all {scenarios.length} variants with the two sample scenarios? Everything you
+                Replace all {scenarios.length} scenarios with the two sample variants? Everything you
                 have edited is lost. Export first if you want to keep it.
               </span>
               <div>
@@ -173,20 +196,25 @@ export function VariantMenu() {
                   Reset to sample
                 </button>
                 <button type="button" className="btn btn-small" onClick={() => setConfirm(null)}>
-                  Keep my variants
+                  Keep my scenarios
                 </button>
               </div>
             </div>
           ) : null}
+          <div className="field-hint">
+            Duplicate makes a variant of the same project to compare. New scenario starts a different project.
+          </div>
           <div className="variant-foot">
             <button
               type="button"
               className="btn btn-small btn-primary"
+              title="Start a different project: one deliverable, one process and one person to build on"
               onClick={() => {
-                if (active) addVariant(active.id, `${active.name} variant`);
+                newScenario();
+                setOpen(false);
               }}
             >
-              Add variant of current
+              New scenario
             </button>
             <button type="button" className="btn btn-small" onClick={() => setConfirm({ kind: 'reset' })}>
               Reset to sample…

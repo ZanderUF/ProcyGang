@@ -23,9 +23,18 @@
 .wordmark { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
 .topbar-rule { width: 1px; height: 24px; background: #3a4652; }
 .topbar h1 { margin: 0; font-size: 15px; font-weight: 500; min-width: 0; }
+/* Project on top, the variant of it being edited underneath. */
+.topbar-names { display: flex; flex-direction: column; justify-content: center; flex: 0 1 200px; }
+.project-name {
+  font: 400 11px/14px var(--font-sans);
+  color: var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .scenario-name {
-  width: 220px;
-  height: 36px;
+  width: calc(100% + 8px);
+  height: 26px;
   padding: 0 8px;
   margin-left: -8px;
   border: 1px solid transparent;
@@ -80,6 +89,20 @@
 }
 .bar-btn:hover:not(:disabled) { border-color: #fff; }
 .bar-btn:disabled { color: #6b7680; cursor: not-allowed; }
+/* The one primary action, as in the mockups. */
+.bar-primary { height: 44px; padding: 0 18px; background: #fff; border-color: #fff; color: var(--ink); font-weight: 600; }
+.bar-primary:hover:not(:disabled) { background: var(--ground); }
+.bar-primary:disabled { background: transparent; border-color: #3a4652; color: #9aa4ad; }
+.batch { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.batch-status { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 260px; }
+.batch-status b { font-size: 14px; font-weight: 600; }
+.batch-stale { color: var(--border); }
+.batch-error { font-weight: 600; }
+@media (max-width: 1400px) {
+  .topbar { gap: 12px; padding: 0 16px; }
+  .bar-btn-text { display: none; }
+  .batch-status { max-width: 150px; }
+}
 .bar-tag { background: var(--ink-soft); border-color: var(--ink-soft); font-size: 12px; height: 28px; border-radius: 6px; padding: 0 10px; }
 
 /* Variant menu */
@@ -100,6 +123,9 @@
   box-shadow: 0 8px 24px rgba(23, 33, 43, 0.18);
 }
 .variant-menu :focus-visible { outline-color: var(--select); }
+.variant-project { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.variant-project span { font-weight: 400; color: var(--muted); }
+.variant-menu { max-height: calc(100vh - 72px); overflow-y: auto; }
 .variant-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .variant-row { display: flex; align-items: center; gap: 4px; }
 .variant-pick {

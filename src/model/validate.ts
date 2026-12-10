@@ -8,8 +8,25 @@
  *   deliverables.<deliverableId>.dependsOn.<index>
  *   org.people.<personId>.allocation
  *   scorecard.objectives.<objectiveId>.worst
+ *   org.effects.<field>            (the organization-effect strengths)
+ *   project.targetDay, project.budget, seed, rules.<field>, constants.<field>
  */
-import type { Scenario, Stage } from '../engine/types';
+import type { Distribution, Scenario, Stage } from '../engine/types';
+
+const STAGE_KINDS: readonly string[] = ['work', 'review', 'test', 'gate', 'wait'];
+const ASSIGNMENT_POLICIES: readonly string[] = ['fifo', 'smallest-first', 'most-blocking-first'];
+const FIXED_METRICS: readonly string[] = ['finishDay', 'cost', 'escapedDefects', 'peakUtilization'];
+/** Person variability above this is read as this by the engine. */
+const MAX_VARIABILITY = 2;
+
+const EFFECT_FIELDS = [
+  { key: 'handoffDelayDays', label: 'Hand-off delay', fraction: false },
+  { key: 'handoffDefectProb', label: 'Hand-off defect probability', fraction: true },
+  { key: 'approvalDaysPerLevel', label: 'Approval time per level', fraction: false },
+  { key: 'switchingCost', label: 'Switching cost of two leads', fraction: true },
+  { key: 'pooledWaitDays', label: 'Wait for a shared specialist', fraction: false },
+  { key: 'multitaskPenalty', label: 'Multitasking penalty', fraction: true },
+] as const;
 
 export interface ValidationIssue {
   level: 'error' | 'warning';
@@ -19,6 +36,49 @@ export interface ValidationIssue {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isDistributionLike(v: unknown): boolean {
+  if (!isRecord(v)) return false;
+  switch (v.kind) {
+    case 'fixed':
+      return typeof v.value === 'number';
+    case 'triangular':
+      return typeof v.min === 'number' && typeof v.mode === 'number' && typeof v.max === 'number';
+    case 'lognormal':
+      return typeof v.median === 'number' && typeof v.sigma === 'number';
+    default:
+      return false;
+  }
+}
+
+function optional(v: unknown, type: 'number' | 'string'): boolean {
+  return v === undefined || typeof v === type;
+}
+
+/**
+ * What is wrong with a distribution, or undefined when it is usable. The
+ * editors show the same text beside the field.
+ */
+export function distributionIssue(dist: Distribution): string | undefined {
+  const finite = (...values: number[]) => values.every((v) => Number.isFinite(v));
+  switch (dist.kind) {
+    case 'fixed':
+      if (!finite(dist.value)) return 'Needs a number.';
+      return dist.value < 0 ? 'Must not be negative.' : undefined;
+    case 'triangular':
+      if (!finite(dist.min, dist.mode, dist.max)) return 'Needs three numbers.';
+      if (dist.min < 0) return 'Minimum must not be negative.';
+      if (dist.min > dist.mode || dist.mode > dist.max) return 'Needs minimum ≤ most likely ≤ maximum.';
+      return undefined;
+    case 'lognormal':
+      if (!finite(dist.median, dist.sigma)) return 'Needs two numbers.';
+      if (dist.median <= 0) return 'Median must be above 0.';
+      if (dist.sigma < 0) return 'Spread must not be negative.';
+      return undefined;
+    default:
+      return 'Unknown kind of estimate.';
+  }
 }
 
 /**
@@ -37,10 +97,12 @@ export function isScenarioLike(value: unknown): value is Scenario {
   for (const d of project.deliverables as unknown[]) {
     if (!isRecord(d) || typeof d.id !== 'string' || typeof d.name !== 'string') return false;
     if (typeof d.processId !== 'string' || typeof d.size !== 'number') return false;
+    if (!optional(d.buildQuantity, 'number')) return false;
     if (typeof d.kind !== 'string' || typeof d.type !== 'string') return false;
     if (!Array.isArray(d.dependsOn)) return false;
     for (const dep of d.dependsOn as unknown[]) {
       if (!isRecord(dep) || typeof dep.deliverableId !== 'string') return false;
+      if (!optional(dep.upstreamStageId, 'string') || !optional(dep.blockedStageId, 'string')) return false;
     }
   }
   for (const m of project.milestones as unknown[]) {
@@ -48,6 +110,7 @@ export function isScenarioLike(value: unknown): value is Scenario {
     if (!Array.isArray(m.conditions)) return false;
     for (const c of m.conditions as unknown[]) {
       if (!isRecord(c) || typeof c.deliverableId !== 'string') return false;
+      if (!optional(c.stageId, 'string')) return false;
     }
   }
   if (!Array.isArray(processes)) return false;
@@ -57,6 +120,12 @@ export function isScenarioLike(value: unknown): value is Scenario {
     for (const s of p.stages as unknown[]) {
       if (!isRecord(s) || typeof s.id !== 'string' || typeof s.name !== 'string') return false;
       if (typeof s.kind !== 'string') return false;
+      if (!optional(s.skill, 'string') || !optional(s.reworkTo, 'string')) return false;
+      for (const k of ['materialCost', 'defectProb', 'catchProb', 'reworkEffortFactor', 'wipLimit']) {
+        if (!optional(s[k], 'number')) return false;
+      }
+      if (s.effort !== undefined && !isDistributionLike(s.effort)) return false;
+      if (s.leadTime !== undefined && !isDistributionLike(s.leadTime)) return false;
     }
   }
   if (!isRecord(org) || !Array.isArray(org.groups) || !Array.isArray(org.people)) return false;
@@ -65,12 +134,17 @@ export function isScenarioLike(value: unknown): value is Scenario {
     if (!isRecord(g) || typeof g.id !== 'string' || typeof g.name !== 'string') return false;
     if (typeof g.kind !== 'string' || typeof g.leadTitle !== 'string') return false;
     if (g.parentId !== null && typeof g.parentId !== 'string') return false;
+    if (typeof g.canApproveGates !== 'boolean') return false;
   }
   for (const p of org.people as unknown[]) {
     if (!isRecord(p) || typeof p.id !== 'string' || typeof p.name !== 'string') return false;
     if (typeof p.skill !== 'string' || typeof p.groupId !== 'string') return false;
     for (const k of ['level', 'variability', 'errorFactor', 'allocation', 'costPerDay']) {
       if (typeof p[k] !== 'number') return false;
+    }
+    if (typeof p.shared !== 'boolean') return false;
+    if (p.secondLeadGroupId !== undefined && p.secondLeadGroupId !== null && typeof p.secondLeadGroupId !== 'string') {
+      return false;
     }
   }
   if (!isRecord(effects)) return false;
@@ -92,6 +166,16 @@ export function isScenarioLike(value: unknown): value is Scenario {
     if (!isRecord(o) || typeof o.id !== 'string' || typeof o.label !== 'string') return false;
     if (typeof o.metric !== 'string') return false;
     for (const k of ['target', 'worst', 'weight']) if (typeof o[k] !== 'number') return false;
+  }
+  const { constants, sources } = value;
+  if (constants !== undefined) {
+    if (!isRecord(constants) || !optional(constants.gateVariability, 'number')) return false;
+  }
+  if (sources !== undefined) {
+    if (!isRecord(sources)) return false;
+    for (const v of Object.values(sources)) {
+      if (!isRecord(v) || typeof v.source !== 'string' || !optional(v.note, 'string')) return false;
+    }
   }
   return true;
 }
@@ -116,7 +200,24 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
   const warning = (message: string, path?: string) =>
     issues.push({ level: 'warning', message, path });
 
-  const { project, processes, org, scorecard, rules } = scenario;
+  const { project, processes, org, scorecard, rules, effects } = scenario;
+  const finite = (v: number) => typeof v === 'number' && Number.isFinite(v);
+  /** Error unless v is a finite number >= 0 (and <= max when given). */
+  const nonNegative = (v: number, what: string, path: string, max?: number): void => {
+    if (!finite(v) || v < 0) error(`${what} must be a number of 0 or more.`, path);
+    else if (max !== undefined && v > max) error(`${what} must be at most ${max}.`, path);
+  };
+
+  // --- Scenario and project ------------------------------------------------
+  if (!Number.isSafeInteger(scenario.seed) || scenario.seed < 0) {
+    error('The seed must be a whole number of 0 or more.', 'seed');
+  }
+  if (!finite(project.targetDay) || project.targetDay <= 0) {
+    error('The target finish must be a day above 0.', 'project.targetDay');
+  }
+  if (!finite(project.budget) || project.budget < 0) {
+    error('The budget must be a number of 0 or more.', 'project.budget');
+  }
   const skills = new Set(org.people.map((p) => p.skill));
   const processById = new Map(processes.map((p) => [p.id, p]));
   const deliverableById = new Map(project.deliverables.map((d) => [d.id, d]));
@@ -137,6 +238,22 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
     proc.stages.forEach((stage, index) => {
       const sp = `${base}.stages.${stage.id}`;
       const where = `"${stage.name}" in "${proc.name}"`;
+      if (!STAGE_KINDS.includes(stage.kind)) {
+        error(`Stage ${where} has the unknown kind "${String(stage.kind)}".`, `${sp}.kind`);
+      }
+      for (const key of ['effort', 'leadTime'] as const) {
+        const dist = stage[key];
+        const problem = dist ? distributionIssue(dist) : undefined;
+        if (problem) {
+          error(`Stage ${where}, ${key === 'effort' ? 'effort' : 'lead time'}: ${problem}`, `${sp}.${key}`);
+        }
+      }
+      if (stage.reworkEffortFactor !== undefined) {
+        nonNegative(stage.reworkEffortFactor, `Stage ${where}: the rework effort factor`, `${sp}.reworkEffortFactor`);
+      }
+      if (stage.materialCost !== undefined) {
+        nonNegative(stage.materialCost, `Stage ${where}: the material cost`, `${sp}.materialCost`);
+      }
       if (needsPerson(stage)) {
         if (!stage.skill) {
           error(`Stage ${where} needs a skill.`, `${sp}.skill`);
@@ -162,7 +279,7 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
           error(`Stage ${where}: ${key === 'defectProb' ? 'defect' : 'catch'} probability must be between 0 and 1.`, `${sp}.${key}`);
         }
       }
-      if (stage.wipLimit !== undefined && !(stage.wipLimit >= 1)) {
+      if (stage.wipLimit !== undefined && !(finite(stage.wipLimit) && stage.wipLimit >= 1)) {
         error(`Stage ${where}: the WIP limit must be at least 1.`, `${sp}.wipLimit`);
       }
     });
@@ -178,7 +295,10 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
     if (!proc) {
       error(`Deliverable "${d.name}" uses a process that does not exist.`, `${base}.processId`);
     }
-    if (!(d.size > 0)) error(`Deliverable "${d.name}" needs a size above 0.`, `${base}.size`);
+    if (!finite(d.size) || d.size <= 0) error(`Deliverable "${d.name}" needs a size above 0.`, `${base}.size`);
+    if (d.buildQuantity !== undefined && (!finite(d.buildQuantity) || d.buildQuantity <= 0)) {
+      error(`Deliverable "${d.name}" needs a build quantity above 0.`, `${base}.buildQuantity`);
+    }
     d.dependsOn.forEach((dep, i) => {
       const dp = `${base}.dependsOn.${i}`;
       const upstream = deliverableById.get(dep.deliverableId);
@@ -357,21 +477,61 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
     if (p.secondLeadGroupId && !groupIds.has(p.secondLeadGroupId)) {
       error(`${p.name} has a second lead in a group that does not exist.`, `${base}.secondLeadGroupId`);
     }
+    if (p.secondLeadGroupId && p.secondLeadGroupId === p.groupId) {
+      warning(
+        `${p.name} has their own group as second lead; that counts as one lead.`,
+        `${base}.secondLeadGroupId`,
+      );
+    }
     if (!(p.allocation > 0) || p.allocation > 1) {
       error(`${p.name}: allocation must be above 0% and at most 100%.`, `${base}.allocation`);
     }
-    if (!(p.level > 0)) error(`${p.name}: level must be above 0.`, `${base}.level`);
+    if (!finite(p.level) || p.level <= 0) error(`${p.name}: level must be above 0.`, `${base}.level`);
+    nonNegative(p.variability, `${p.name}: variability`, `${base}.variability`);
+    if (finite(p.variability) && p.variability > MAX_VARIABILITY) {
+      warning(`${p.name}: variability above ${MAX_VARIABILITY} is read as ${MAX_VARIABILITY}.`, `${base}.variability`);
+    }
+    nonNegative(p.errorFactor, `${p.name}: error factor`, `${base}.errorFactor`);
+    nonNegative(p.costPerDay, `${p.name}: cost per day`, `${base}.costPerDay`);
+  }
+
+  // --- Organization effects ------------------------------------------------
+  for (const f of EFFECT_FIELDS) {
+    nonNegative(effects[f.key], f.label, `org.effects.${f.key}`, f.fraction ? 1 : undefined);
+  }
+  const gateVariability = scenario.constants?.gateVariability;
+  if (gateVariability !== undefined) {
+    nonNegative(gateVariability, 'Gate time variability', 'constants.gateVariability');
   }
 
   // --- Rules and scorecard -------------------------------------------------
-  if (!(rules.wipPerPerson >= 1)) {
+  if (!finite(rules.wipPerPerson) || rules.wipPerPerson < 1) {
     error('Items per person at once must be at least 1.', 'rules.wipPerPerson');
+  }
+  if (!ASSIGNMENT_POLICIES.includes(rules.assignment)) {
+    error(`"${String(rules.assignment)}" is not a way of choosing the next item.`, 'rules.assignment');
+  }
+  if (![50, 80, 90].includes(scorecard.percentile)) {
+    error('The scorecard must score on the 50th, 80th or 90th percentile.', 'scorecard.percentile');
+  }
+  for (const id of duplicates(scorecard.objectives.map((o) => o.id))) {
+    error(`More than one objective has the id "${id}".`, `scorecard.objectives.${id}`);
   }
   const milestoneIds = new Set(project.milestones.map((m) => m.id));
   for (const o of scorecard.objectives) {
     const base = `scorecard.objectives.${o.id}`;
-    if (o.metric.startsWith('milestone:') && !milestoneIds.has(o.metric.slice('milestone:'.length))) {
-      error(`Objective "${o.label}" scores a milestone that does not exist.`, `${base}.metric`);
+    if (o.metric.startsWith('milestone:')) {
+      if (!milestoneIds.has(o.metric.slice('milestone:'.length))) {
+        error(`Objective "${o.label}" scores a milestone that does not exist.`, `${base}.metric`);
+      }
+    } else if (!FIXED_METRICS.includes(o.metric)) {
+      error(`Objective "${o.label}" scores "${o.metric}", which is not a known measure.`, `${base}.metric`);
+    }
+    if (!finite(o.target)) error(`Objective "${o.label}" needs a number as target.`, `${base}.target`);
+    if (!finite(o.worst)) error(`Objective "${o.label}" needs a number as worst value.`, `${base}.worst`);
+    if (!finite(o.weight)) error(`Objective "${o.label}" needs a number as weight.`, `${base}.weight`);
+    else if (o.weight < 0) {
+      warning(`Objective "${o.label}" has a negative weight, which counts as 0.`, `${base}.weight`);
     }
     if (o.worst <= o.target) {
       warning(

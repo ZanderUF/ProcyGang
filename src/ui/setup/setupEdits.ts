@@ -12,7 +12,30 @@ import type {
 } from '../../engine/types';
 import { newId } from '../../model';
 
+/**
+ * Every edit here returns its argument unchanged (the same object) when it
+ * changes nothing, so the store records no undo step for it.
+ */
+
+/** Whether every field of `patch` already has that value in `current`. */
+function unchanged<T extends object>(current: T, patch: Partial<T>): boolean {
+  return (Object.keys(patch) as (keyof T)[]).every((k) => patch[k] === current[k]);
+}
+
+/** Replace the one element with this id by `change(element)`; the same array if there is none or it did not change. */
+function mapOne<T extends { id: string }>(list: T[], id: string, change: (item: T) => T): T[] {
+  let changed = false;
+  const next = list.map((item) => {
+    if (item.id !== id) return item;
+    const out = change(item);
+    if (out !== item) changed = true;
+    return out;
+  });
+  return changed ? next : list;
+}
+
 export function patchProject(s: Scenario, patch: Partial<Project>): Scenario {
+  if (unchanged(s.project, patch)) return s;
   return { ...s, project: { ...s.project, ...patch } };
 }
 
@@ -20,7 +43,7 @@ export function patchProject(s: Scenario, patch: Partial<Project>): Scenario {
 
 export function patchDeliverable(s: Scenario, id: string, patch: Partial<Omit<Deliverable, 'id'>>): Scenario {
   return patchProject(s, {
-    deliverables: s.project.deliverables.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+    deliverables: mapOne(s.project.deliverables, id, (d) => (unchanged(d, patch) ? d : { ...d, ...patch })),
   });
 }
 
@@ -32,22 +55,31 @@ function clearStageRefs(s: Scenario, deliverableId: string, keep: (stageId: stri
     for (const k of Object.keys(copy) as (keyof T)[]) if (copy[k] === undefined) delete copy[k];
     return copy;
   };
-  const deliverables = s.project.deliverables.map((d) => ({
-    ...d,
-    dependsOn: d.dependsOn.map((dep) =>
-      strip({
-        ...dep,
-        upstreamStageId: dep.deliverableId === deliverableId ? ok(dep.upstreamStageId) : dep.upstreamStageId,
-        blockedStageId: d.id === deliverableId ? ok(dep.blockedStageId) : dep.blockedStageId,
-      }),
-    ),
-  }));
-  const milestones = s.project.milestones.map((m) => ({
-    ...m,
-    conditions: m.conditions.map((c) =>
-      c.deliverableId === deliverableId ? strip({ ...c, stageId: ok(c.stageId) }) : c,
-    ),
-  }));
+  const deliverables = s.project.deliverables.map((d) => {
+    let touched = false;
+    const dependsOn = d.dependsOn.map((dep) => {
+      const upstreamStageId = dep.deliverableId === deliverableId ? ok(dep.upstreamStageId) : dep.upstreamStageId;
+      const blockedStageId = d.id === deliverableId ? ok(dep.blockedStageId) : dep.blockedStageId;
+      if (upstreamStageId === dep.upstreamStageId && blockedStageId === dep.blockedStageId) return dep;
+      touched = true;
+      return strip({ ...dep, upstreamStageId, blockedStageId });
+    });
+    return touched ? { ...d, dependsOn } : d;
+  });
+  const milestones = s.project.milestones.map((m) => {
+    let touched = false;
+    const conditions = m.conditions.map((c) => {
+      if (c.deliverableId !== deliverableId || ok(c.stageId) === c.stageId) return c;
+      touched = true;
+      return strip({ ...c, stageId: undefined });
+    });
+    return touched ? { ...m, conditions } : m;
+  });
+  if (deliverables.every((d, i) => d === s.project.deliverables[i])) {
+    if (milestones.every((m, i) => m === s.project.milestones[i])) return s;
+    return patchProject(s, { milestones });
+  }
+  if (milestones.every((m, i) => m === s.project.milestones[i])) return patchProject(s, { deliverables });
   return patchProject(s, { deliverables, milestones });
 }
 
@@ -76,6 +108,7 @@ export function addDeliverable(s: Scenario): { scenario: Scenario; id: string } 
 
 /** Remove a deliverable, the dependencies on it and the milestone conditions that name it. */
 export function removeDeliverable(s: Scenario, id: string): Scenario {
+  if (!s.project.deliverables.some((d) => d.id === id)) return s;
   return patchProject(s, {
     deliverables: s.project.deliverables
       .filter((d) => d.id !== id)
@@ -95,13 +128,16 @@ export function removeDeliverable(s: Scenario, id: string): Scenario {
 // --- Processes and stages --------------------------------------------------
 
 export function patchProcess(s: Scenario, id: string, patch: Partial<Omit<ProcessFlow, 'id'>>): Scenario {
-  return { ...s, processes: s.processes.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
+  const processes = mapOne(s.processes, id, (p) => (unchanged(p, patch) ? p : { ...p, ...patch }));
+  return processes === s.processes ? s : { ...s, processes };
 }
 
+/** Change what kind of deliverable a process is for. The deliverables that follow it change kind with it. */
 export function setProcessKind(s: Scenario, id: string, kind: DeliverableKind): Scenario {
   const next = patchProcess(s, id, { kind });
+  if (!next.project.deliverables.some((d) => d.processId === id && d.kind !== kind)) return next;
   return patchProject(next, {
-    deliverables: next.project.deliverables.map((d) => (d.processId === id ? { ...d, kind } : d)),
+    deliverables: next.project.deliverables.map((d) => (d.processId === id && d.kind !== kind ? { ...d, kind } : d)),
   });
 }
 
@@ -131,27 +167,22 @@ export function processUsers(s: Scenario, id: string): Deliverable[] {
 
 export function removeProcess(s: Scenario, id: string): Scenario {
   if (s.processes.length <= 1 || processUsers(s, id).length > 0) return s;
+  if (!s.processes.some((p) => p.id === id)) return s;
   return { ...s, processes: s.processes.filter((p) => p.id !== id) };
 }
 
 export function patchStage(s: Scenario, processId: string, stageId: string, patch: Partial<Omit<Stage, 'id'>>): Scenario {
-  return {
-    ...s,
-    processes: s.processes.map((p) =>
-      p.id === processId
-        ? {
-            ...p,
-            stages: p.stages.map((st) => {
-              if (st.id !== stageId) return st;
-              const next: Stage = { ...st, ...patch };
-              // Optional fields are removed, not stored as undefined, so the JSON stays clean.
-              for (const k of Object.keys(next) as (keyof Stage)[]) if (next[k] === undefined) delete next[k];
-              return next;
-            }),
-          }
-        : p,
-    ),
-  };
+  const processes = mapOne(s.processes, processId, (p) => {
+    const stages = mapOne(p.stages, stageId, (st) => {
+      if (unchanged(st, patch)) return st;
+      const next: Stage = { ...st, ...patch };
+      // Optional fields are removed, not stored as undefined, so the JSON stays clean.
+      for (const k of Object.keys(next) as (keyof Stage)[]) if (next[k] === undefined) delete next[k];
+      return next;
+    });
+    return stages === p.stages ? p : { ...p, stages };
+  });
+  return processes === s.processes ? s : { ...s, processes };
 }
 
 /** Change a stage's kind, dropping the fields the new kind does not use and adding defaults for the ones it needs. */
@@ -172,19 +203,39 @@ export function setStageKind(s: Scenario, processId: string, stageId: string, ki
   });
 }
 
-export function addStage(s: Scenario, processId: string, skill: string): { scenario: Scenario; id: string } {
-  const id = newId('st');
-  const stage: Stage = {
-    id,
+function newStage(skill: string): Stage {
+  return {
+    id: newId('st'),
     name: 'New stage',
     kind: 'work',
     skill,
     effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
     defectProb: 0.1,
   };
+}
+
+/**
+ * Add a work stage at `index` (0 = before the first stage; omitted or past
+ * the end = after the last). Rework targets are ids, so loops around the new
+ * stage now include it.
+ */
+export function insertStage(
+  s: Scenario,
+  processId: string,
+  skill: string,
+  index?: number,
+): { scenario: Scenario; id: string } {
+  const stage = newStage(skill);
   const proc = s.processes.find((p) => p.id === processId);
-  if (!proc) return { scenario: s, id };
-  return { scenario: patchProcess(s, processId, { stages: [...proc.stages, stage] }), id };
+  if (!proc) return { scenario: s, id: stage.id };
+  const at = index === undefined ? proc.stages.length : Math.max(0, Math.min(proc.stages.length, Math.round(index)));
+  const stages = [...proc.stages.slice(0, at), stage, ...proc.stages.slice(at)];
+  return { scenario: patchProcess(s, processId, { stages }), id: stage.id };
+}
+
+/** Add a work stage after the last one. */
+export function addStage(s: Scenario, processId: string, skill: string): { scenario: Scenario; id: string } {
+  return insertStage(s, processId, skill);
 }
 
 /**
@@ -208,23 +259,54 @@ export function removeStage(s: Scenario, processId: string, stageId: string): Sc
   return next;
 }
 
-export function moveStage(s: Scenario, processId: string, stageId: string, delta: -1 | 1): Scenario {
+/**
+ * Move a stage so that it ends up at position `toIndex` (0-based, clamped).
+ * Rework targets are not changed: a rework that now points forward is left
+ * for validation to flag, because dropping it silently would lose a rule.
+ */
+export function moveStageTo(s: Scenario, processId: string, stageId: string, toIndex: number): Scenario {
   const proc = s.processes.find((p) => p.id === processId);
   if (!proc) return s;
   const from = proc.stages.findIndex((st) => st.id === stageId);
-  const to = from + delta;
   const moving = proc.stages[from];
-  if (!moving || to < 0 || to >= proc.stages.length) return s;
+  if (!moving) return s;
+  const to = Math.max(0, Math.min(proc.stages.length - 1, Math.round(toIndex)));
+  if (to === from) return s;
   const stages = proc.stages.filter((st) => st.id !== stageId);
   stages.splice(to, 0, moving);
   return patchProcess(s, processId, { stages });
+}
+
+/** Move a stage one place earlier (-1) or later (1). */
+export function moveStage(s: Scenario, processId: string, stageId: string, delta: -1 | 1): Scenario {
+  const from = s.processes.find((p) => p.id === processId)?.stages.findIndex((st) => st.id === stageId) ?? -1;
+  if (from < 0) return s;
+  return moveStageTo(s, processId, stageId, from + delta);
+}
+
+/**
+ * Set where a checking stage sends an item when it catches a defect
+ * (undefined = no rework). Refused unless the target is an earlier stage of
+ * the same process and the stage is a review, test or gate.
+ */
+export function setReworkTarget(s: Scenario, processId: string, stageId: string, targetId: string | undefined): Scenario {
+  const proc = s.processes.find((p) => p.id === processId);
+  const index = proc?.stages.findIndex((st) => st.id === stageId) ?? -1;
+  const stage = proc?.stages[index];
+  if (!proc || !stage) return s;
+  if (targetId !== undefined) {
+    if (stage.kind !== 'review' && stage.kind !== 'test' && stage.kind !== 'gate') return s;
+    const target = proc.stages.findIndex((st) => st.id === targetId);
+    if (target < 0 || target >= index) return s;
+  }
+  return patchStage(s, processId, stageId, { reworkTo: targetId });
 }
 
 // --- Milestones ------------------------------------------------------------
 
 export function patchMilestone(s: Scenario, id: string, patch: Partial<Omit<Milestone, 'id'>>): Scenario {
   return patchProject(s, {
-    milestones: s.project.milestones.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    milestones: mapOne(s.project.milestones, id, (m) => (unchanged(m, patch) ? m : { ...m, ...patch })),
   });
 }
 
@@ -239,19 +321,53 @@ export function addMilestone(s: Scenario): Scenario {
 }
 
 export function removeMilestone(s: Scenario, id: string): Scenario {
+  if (!s.project.milestones.some((m) => m.id === id)) return s;
   return patchProject(s, { milestones: s.project.milestones.filter((m) => m.id !== id) });
+}
+
+/**
+ * The milestone that stands for the first prototype, if there is one. The
+ * model has no flag for it, so it is recognised by its id or name, as the
+ * sample's `first-prototype` / "First prototype".
+ */
+export function firstPrototypeMilestone(s: Scenario): Milestone | undefined {
+  const looksLike = (text: string) => /first[\s_-]*proto/i.test(text);
+  return s.project.milestones.find((m) => looksLike(m.id)) ?? s.project.milestones.find((m) => looksLike(m.name));
+}
+
+/** Whether the project builds hardware but has no first-prototype milestone (FR-A14 expects one). */
+export function needsFirstPrototype(s: Scenario): boolean {
+  return s.project.deliverables.some((d) => d.kind === 'hardware') && firstPrototypeMilestone(s) === undefined;
+}
+
+/**
+ * Add a "First prototype" milestone: every hardware deliverable has passed
+ * the last test stage of its process (or is finished, if its process has no
+ * test). Does nothing when there is one already or there is no hardware.
+ */
+export function addFirstPrototype(s: Scenario): Scenario {
+  if (!needsFirstPrototype(s)) return s;
+  const conditions = s.project.deliverables
+    .filter((d) => d.kind === 'hardware')
+    .map((d) => {
+      const stages = s.processes.find((p) => p.id === d.processId)?.stages ?? [];
+      const lastTest = [...stages].reverse().find((st) => st.kind === 'test');
+      return lastTest ? { deliverableId: d.id, stageId: lastTest.id } : { deliverableId: d.id };
+    });
+  const taken = new Set(s.project.milestones.map((m) => m.id));
+  const m: Milestone = {
+    id: taken.has('first-prototype') ? newId('ms-first-prototype') : 'first-prototype',
+    name: 'First prototype',
+    conditions,
+  };
+  return patchProject(s, { milestones: [...s.project.milestones, m] });
 }
 
 // --- Scorecard -------------------------------------------------------------
 
 export function patchObjective(s: Scenario, id: string, patch: Partial<Omit<Objective, 'id'>>): Scenario {
-  return {
-    ...s,
-    scorecard: {
-      ...s.scorecard,
-      objectives: s.scorecard.objectives.map((o) => (o.id === id ? { ...o, ...patch } : o)),
-    },
-  };
+  const objectives = mapOne(s.scorecard.objectives, id, (o) => (unchanged(o, patch) ? o : { ...o, ...patch }));
+  return objectives === s.scorecard.objectives ? s : { ...s, scorecard: { ...s.scorecard, objectives } };
 }
 
 export function addObjective(s: Scenario): Scenario {
@@ -267,6 +383,7 @@ export function addObjective(s: Scenario): Scenario {
 }
 
 export function removeObjective(s: Scenario, id: string): Scenario {
+  if (!s.scorecard.objectives.some((o) => o.id === id)) return s;
   return {
     ...s,
     scorecard: { ...s.scorecard, objectives: s.scorecard.objectives.filter((o) => o.id !== id) },

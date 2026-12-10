@@ -7,7 +7,8 @@ import type { Overlay, Speed } from './runStore';
 const OVERLAYS: { value: Overlay; label: string; hint: string }[] = [
   { value: 'queues', label: 'Queues', hint: 'Where items are and what state they are in' },
   { value: 'utilization', label: 'Utilization', hint: 'Who is working on what, and how loaded each person is' },
-  { value: 'wait', label: 'Wait time', hint: 'Total days items waited at each stage in this run' },
+  { value: 'wait', label: 'Wait time', hint: 'Days items have waited at each stage, from day 0 to the playhead' },
+  { value: 'defects', label: 'Defect origin', hint: 'Chance of a defect at each work stage, where defects were caught and which stage the work was sent back to, up to the playhead' },
   { value: 'timeline', label: 'Timeline', hint: 'One row per deliverable over time' },
 ];
 
@@ -41,49 +42,88 @@ export function OverlaySwitch() {
   );
 }
 
-/** Number box that lets the text be empty or half-typed; every valid whole number is applied at once. */
+/** A seed is a whole number the engine can use; anything else is not applied. */
+export function parseSeed(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/**
+ * Seed box. Typing only edits the text; the seed is applied (and the run
+ * simulated) on Enter or when the box loses the focus, so typing 42 does not
+ * first run seed 4. Escape puts the current seed back.
+ */
 function SeedInput({ seed, onCommit }: { seed: number; onCommit: (seed: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const value = parseSeed(draft);
+    setDraft(null);
+    if (value !== null && value !== seed) onCommit(value);
+  };
   return (
     <input
       className="rv-seed-input mono"
       type="number"
       inputMode="numeric"
       step={1}
+      title="Press Enter to run this seed"
       value={draft ?? String(seed)}
-      onChange={(e) => {
-        const text = e.target.value;
-        const value = Number(text);
-        if (text !== '' && Number.isInteger(value)) {
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape' && draft !== null) {
+          e.stopPropagation();
           setDraft(null);
-          onCommit(value);
-        } else {
-          setDraft(text);
         }
       }}
-      onBlur={() => setDraft(null)}
+      onBlur={commit}
     />
+  );
+}
+
+/** Seed of the run on screen, with the ways to change it. Shown in the scrubber head. */
+export function SeedControls({ seed, scenarioSeed }: { seed: number; scenarioSeed: number }) {
+  const seedOverride = useRunStore((s) => s.seed);
+  const setSeed = useRunStore((s) => s.setSeed);
+  return (
+    <span className="rv-seed-group" role="group" aria-label="Random seed">
+      <label className="rv-seed">
+        <span>Seed</span>
+        <SeedInput seed={seed} onCommit={setSeed} />
+      </label>
+      <button type="button" className="rv-tbtn rv-tbtn-text rv-tbtn-small" title="Run again with the next seed" onClick={() => setSeed(seed + 1)}>
+        New seed
+      </button>
+      {seedOverride !== null && seedOverride !== scenarioSeed ? (
+        <button
+          type="button"
+          className="rv-tbtn rv-tbtn-text rv-tbtn-small"
+          title={`Back to the scenario's own seed, ${scenarioSeed}`}
+          onClick={() => setSeed(null)}
+        >
+          Reset
+        </button>
+      ) : null}
+    </span>
   );
 }
 
 interface TransportProps {
   run: RunResult | null;
-  /** Right-hand end of the scrubber, in days. */
-  tEnd: number;
-  /** Seed of the run on screen. */
-  seed: number;
-  scenarioSeed: number;
   onTogglePlay: () => void;
 }
 
-export function Transport({ run, tEnd, seed, scenarioSeed, onTogglePlay }: TransportProps) {
+export function Transport({ run, onTogglePlay }: TransportProps) {
   const playing = useRunStore((s) => s.playing);
   const speed = useRunStore((s) => s.speed);
   const setSpeed = useRunStore((s) => s.setSpeed);
   const setT = useRunStore((s) => s.setT);
   const setPlaying = useRunStore((s) => s.setPlaying);
-  const seedOverride = useRunStore((s) => s.seed);
-  const setSeed = useRunStore((s) => s.setSeed);
   const disabled = run === null;
 
   const step = (direction: 1 | -1) => {
@@ -91,7 +131,7 @@ export function Transport({ run, tEnd, seed, scenarioSeed, onTogglePlay }: Trans
     const week = t / DAYS_PER_WEEK;
     const next = direction === 1 ? Math.floor(week + 1e-9) + 1 : Math.ceil(week - 1e-9) - 1;
     setPlaying(false);
-    setT(Math.min(tEnd, Math.max(0, next * DAYS_PER_WEEK)));
+    setT(Math.min(run?.finishDay ?? 0, Math.max(0, next * DAYS_PER_WEEK)));
   };
 
   const weeksPerSecond = run ? (baseDaysPerSecond(run) * speed) / DAYS_PER_WEEK : speed;
@@ -146,26 +186,6 @@ export function Transport({ run, tEnd, seed, scenarioSeed, onTogglePlay }: Trans
             ))}
           </select>
         </label>
-      </div>
-
-      <div className="rv-transport-group" role="group" aria-label="Random seed">
-        <label className="rv-seed">
-          <span>Seed</span>
-          <SeedInput seed={seed} onCommit={setSeed} />
-        </label>
-        <button type="button" className="rv-tbtn rv-tbtn-text" title="Run again with the next seed" onClick={() => setSeed(seed + 1)}>
-          New seed
-        </button>
-        {seedOverride !== null && seedOverride !== scenarioSeed ? (
-          <button
-            type="button"
-            className="rv-tbtn rv-tbtn-text"
-            title={`Back to the scenario's own seed, ${scenarioSeed}`}
-            onClick={() => setSeed(null)}
-          >
-            Reset
-          </button>
-        ) : null}
       </div>
     </div>
   );

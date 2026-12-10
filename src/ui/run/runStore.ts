@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import type { RunResult } from '../../engine';
+import { useAppStore } from '../store';
 
 /** What the flow map is annotated with. 'timeline' replaces the map with a Gantt-style chart. */
-export type Overlay = 'queues' | 'utilization' | 'wait' | 'timeline';
+export type Overlay = 'queues' | 'utilization' | 'wait' | 'defects' | 'timeline';
 
 export const SPEEDS = [1, 2, 4, 8, 16] as const;
 export type Speed = (typeof SPEEDS)[number];
@@ -16,6 +17,10 @@ export type Speed = (typeof SPEEDS)[number];
  * `seed ?? scenario.seed` and stores the result here together with the id of
  * the scenario it belongs to. Other code may read `run`, `runError`, `t` and
  * `selectedId`, and may call `setT`, `setPlaying`, `select`.
+ *
+ * `seed` belongs to the active scenario: it goes back to null whenever
+ * another scenario becomes active (see the subscription at the end of this
+ * file), so a run opened from one variant's batch never carries over.
  */
 export interface RunState {
   /** Seed of the run being shown. null = use the scenario's own seed. */
@@ -40,7 +45,12 @@ export interface RunState {
   setSpeed: (speed: Speed) => void;
 
   overlay: Overlay;
+  /** Choosing 'utilization' also opens the team roster. */
   setOverlay: (overlay: Overlay) => void;
+
+  /** Whether the team roster above the map shows a card per person (true) or one line (false). */
+  rosterOpen: boolean;
+  setRosterOpen: (open: boolean) => void;
 
   /** Deliverable selected on the map or timeline. */
   selectedId: string | null;
@@ -71,8 +81,20 @@ export const useRunStore = create<RunState>((set) => ({
   setSpeed: (speed) => set({ speed }),
 
   overlay: 'queues',
-  setOverlay: (overlay) => set({ overlay }),
+  setOverlay: (overlay) => set((state) => ({ overlay, rosterOpen: overlay === 'utilization' ? true : state.rosterOpen })),
+
+  rosterOpen: false,
+  setRosterOpen: (rosterOpen) => set({ rosterOpen }),
 
   selectedId: null,
   select: (selectedId) => set({ selectedId }),
 }));
+
+// A seed override is a choice about one scenario (typed in, or opened from
+// that scenario's batch). Drop it when another scenario becomes active, also
+// while the run view is not mounted.
+useAppStore.subscribe((state, prev) => {
+  if (state.activeId !== prev.activeId && useRunStore.getState().seed !== null) {
+    useRunStore.setState({ seed: null });
+  }
+});

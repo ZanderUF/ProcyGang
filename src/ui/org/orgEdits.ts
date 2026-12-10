@@ -122,22 +122,52 @@ export function subtreeIds(org: Organization, id: string): Set<string> {
   return out;
 }
 
-/** Lead titles that must sign off a gate for this person's work, in order. */
+/**
+ * How to name a group's lead where the bare title would be ambiguous:
+ * "Firmware lead" stays as it is, "Project lead" of the group "Gateway"
+ * becomes "Gateway project lead".
+ */
+export function leadLabel(group: Group): string {
+  const title = group.leadTitle.trim();
+  const name = group.name.trim();
+  if (title === '') return name === '' ? 'Lead' : `${name} lead`;
+  if (name === '' || title.toLowerCase().includes(name.toLowerCase())) return title;
+  return `${name} ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+}
+
+/**
+ * Leads that must sign off a gate for this person's work, in the order they
+ * sign: their own lead, their second lead if they have one, then up the
+ * reporting line to the first group that can approve gates. Its length is
+ * the engine's `approvalLevels`.
+ */
 export function approvalChain(org: Organization, person: Person): string[] {
   const chain: string[] = [];
   const seen = new Set<string>();
   let g = org.groups.find((x) => x.id === person.groupId);
   if (!g) return ['(unknown group)'];
   chain.push(g.leadTitle || g.name);
+  if (person.secondLeadGroupId) {
+    const second = org.groups.find((x) => x.id === person.secondLeadGroupId);
+    chain.push(second ? leadLabel(second) : '(unknown second lead)');
+  }
   while (g && g.parentId !== null && !g.canApproveGates && !seen.has(g.id)) {
     seen.add(g.id);
     const parentId: string = g.parentId;
     g = org.groups.find((x) => x.id === parentId);
     if (g) chain.push(g.leadTitle || g.name);
   }
-  if (person.secondLeadGroupId) {
-    const second = org.groups.find((x) => x.id === person.secondLeadGroupId);
-    chain.push(second ? `${second.name} ${second.leadTitle.toLowerCase() || 'lead'}` : '(unknown second lead)');
-  }
   return chain;
+}
+
+/**
+ * Whether the organization can be drawn as a matrix (function groups across,
+ * project groups down) without hiding a reporting line: it has a project
+ * group, and every group reports straight to the top group. A deeper
+ * hierarchy is drawn as a tree instead.
+ */
+export function usesMatrixLayout(org: Organization): boolean {
+  const root = org.groups.find((g) => g.parentId === null);
+  if (!root || !org.groups.some((g) => g.kind === 'project')) return false;
+  return org.groups.every((g) => g.id === root.id || g.parentId === root.id);
 }

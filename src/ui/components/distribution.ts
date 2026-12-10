@@ -1,15 +1,13 @@
+import { distributionMean } from '../../engine/distributions';
 import type { Distribution } from '../../engine/types';
 
-/** Mean of a distribution, for display beside its editor. Same formulas as the engine. */
+/**
+ * Mean of a distribution, for display beside its editor. This is the engine's
+ * own `distributionMean`, so the readout is what a run uses even when the
+ * values are out of order (the engine clamps "most likely" into the range).
+ */
 export function distMean(dist: Distribution): number {
-  switch (dist.kind) {
-    case 'fixed':
-      return dist.value;
-    case 'triangular':
-      return (dist.min + dist.mode + dist.max) / 3;
-    case 'lognormal':
-      return dist.median * Math.exp((dist.sigma * dist.sigma) / 2);
-  }
+  return distributionMean(dist);
 }
 
 /** Convert to another kind, keeping the centre of the distribution roughly where it was. */
@@ -47,4 +45,9 @@ export function formatNumber(n: number, digits = 1): string {
   if (!Number.isFinite(n)) return '–';
   const f = 10 ** digits;
   return String(Math.round(n * f) / f);
+}
+
+/** "1 stage", "2 stages". Pass `many` for irregular plurals: plural(n, 'person', 'people'). */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
 }

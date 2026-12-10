@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { aggregateBatch, histogram, metricStats, percentile, runBatch } from './batch';
-import { metricValue, scoreSummary, scoreValues } from './score';
+import { metricValue, objectiveScore, scoreSummary, scoreValues } from './score';
 import { simulate, toSummary } from './simulate';
-import { exactScenario, largeScenario, mixedScenario } from './testFixtures';
-import type { RunSummary, Scorecard } from './types';
+import { deliverable, exactScenario, fixed, largeScenario, mixedScenario, person, scenarioOf, stage } from './testFixtures';
+import type { Objective, RunSummary, Scorecard } from './types';
 
 const summary = (extra: Partial<RunSummary>): RunSummary => ({
   seed: 0,
@@ -52,6 +52,18 @@ describe('scoring', () => {
     expect(score(99)).toBe(0);
     expect(score(Infinity)).toBe(0);
     expect(score(NaN)).toBe(0);
+  });
+
+  it('never gives NaN for a target or worst that is not a finite number', () => {
+    const o = (target: number, worst: number): Objective => ({ id: 'o', label: '', metric: 'finishDay', target, worst, weight: 1 });
+    expect(objectiveScore(o(10, NaN), 5)).toBe(100);
+    expect(objectiveScore(o(10, NaN), 15)).toBe(0);
+    expect(objectiveScore(o(10, Infinity), 15)).toBe(0);
+    expect(objectiveScore(o(NaN, 20), 15)).toBe(0);
+    expect(objectiveScore(o(Infinity, 20), 15)).toBe(0);
+    const card: Scorecard = { percentile: 80, objectives: [o(10, NaN), o(10, 20)] };
+    expect(Number.isNaN(scoreValues(card, () => 15).total)).toBe(false);
+    expect(scoreValues(card, () => 15).total).toBe(25);
   });
 
   it('treats worst <= target as a step', () => {
@@ -192,10 +204,58 @@ describe('runBatch', () => {
       expect(batch.meanUtilization[p.id]).toBeCloseTo(m, 9);
     }
     const waits = batch.meanWaitDaysByStage;
-    const top = Object.keys(waits).sort((a, b) => waits[b]! - waits[a]!)[0]!;
+    const byStage = batch.meanStageDays!;
+    for (const key of Object.keys(waits)) {
+      expect(waits[key]).toBeCloseTo(batch.summaries.reduce((a, s) => a + s.waitDaysByStage[key]!, 0) / 120, 9);
+      expect(byStage[key]!.queued + byStage[key]!.blocked + byStage[key]!.handoff).toBeCloseTo(waits[key]!, 9);
+    }
+    const top = Object.keys(byStage).sort((a, b) => byStage[b]!.queued - byStage[a]!.queued)[0]!;
     expect(batch.bottleneck).toBe(top);
-    expect(waits[top]).toBeGreaterThan(0);
-    expect(waits[top]).toBeCloseTo(batch.summaries.reduce((a, s) => a + s.waitDaysByStage[top]!, 0) / 120, 9);
+    expect(byStage[top]!.queued).toBeGreaterThan(0);
+    const cause = batch.meanCauseDays!;
+    expect(cause.approval).toBeCloseTo(batch.summaries.reduce((a, s) => a + s.causeDays!.approval, 0) / 120, 9);
+    expect(cause.approval).toBeGreaterThan(0);
+    expect(cause.handoff).toBeGreaterThan(0);
+    for (const p of scenario.org.people) {
+      expect(batch.meanCommitted![p.id]).toBeGreaterThanOrEqual(batch.meanUtilization[p.id]! - 1e-9);
+      expect(batch.meanPeakLoad![p.id]).toBeCloseTo(batch.summaries.reduce((a, s) => a + s.peakLoad![p.id]!, 0) / 120, 9);
+    }
+  });
+
+  it('names the stage where work queues for people as the bottleneck, not the one blocked on a dependency', () => {
+    // b waits 30 days for a's fabrication (blocked); two items queue 4 days each for the one dev
+    const s = scenarioOf({
+      processes: [
+        {
+          id: 'hw',
+          name: 'HW',
+          kind: 'hardware',
+          stages: [
+            stage('design', 'work', { skill: 'dev', effort: fixed(4) }),
+            stage('fab', 'wait', { leadTime: fixed(30) }),
+          ],
+        },
+        { id: 'sw', name: 'SW', kind: 'digital', stages: [stage('integrate', 'work', { skill: 'qa', effort: fixed(1) })] },
+      ],
+      deliverables: [
+        deliverable('a', 'hw'),
+        deliverable('a2', 'hw'),
+        deliverable('b', 'sw', { dependsOn: [{ deliverableId: 'a' }] }),
+      ],
+      people: [person('dev', 'dev', 'root', { variability: 0 }), person('qa', 'qa', 'root', { variability: 0 })],
+    });
+    const batch = runBatch(s, 5);
+    expect(batch.meanStageDays!['sw/integrate']).toMatchObject({ blocked: 34, queued: 0 });
+    expect(batch.meanStageDays!['hw/design']).toMatchObject({ blocked: 0, queued: 4 });
+    expect(batch.meanStageDays!['hw/fab']!.leadTime).toBe(60);
+    expect(batch.meanWaitDaysByStage['sw/integrate']).toBe(34);
+    expect(batch.bottleneck).toBe('hw/design');
+  });
+
+  it('an unsupported percentile is scored as P80 instead of zeroing the score', () => {
+    const batch = runBatch(scenario, 30);
+    const odd = { ...scenario, scorecard: { ...scenario.scorecard, percentile: 75 as unknown as 80 } };
+    expect(aggregateBatch(odd, batch.summaries, 1).score).toEqual(batch.score);
   });
 
   it('has no bottleneck when nothing waits, and handles identical runs', () => {

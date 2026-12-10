@@ -1,6 +1,14 @@
 import { metricValue, scoreValues } from './score';
 import { runSimulation, toSummary } from './simulate';
-import type { BatchResult, HistogramBin, MetricKey, MetricStats, RunSummary, Scenario } from './types';
+import type {
+  BatchResult,
+  HistogramBin,
+  MetricKey,
+  MetricStats,
+  RunSummary,
+  Scenario,
+  StageDays,
+} from './types';
 
 export interface BatchOptions {
   /** Run i uses seed baseSeed + i. Defaults to scenario.seed. */
@@ -103,6 +111,35 @@ function meanByKey(records: Record<string, number>[]): Record<string, number> {
   return out;
 }
 
+const CAUSES = ['queued', 'blocked', 'handoff', 'active', 'approval', 'leadTime'] as const;
+
+function zeroDays(): StageDays {
+  return { queued: 0, blocked: 0, handoff: 0, active: 0, approval: 0, leadTime: 0 };
+}
+
+function meanDays(records: (StageDays | undefined)[]): StageDays {
+  const out = zeroDays();
+  let n = 0;
+  for (const rec of records) {
+    if (!rec) continue;
+    n++;
+    for (const c of CAUSES) out[c] += rec[c];
+  }
+  if (n > 0) for (const c of CAUSES) out[c] /= n;
+  return out;
+}
+
+function meanStageDays(summaries: RunSummary[]): Record<string, StageDays> {
+  const lists: Record<string, StageDays[]> = {};
+  for (const s of summaries) {
+    if (!s.stageDays) continue;
+    for (const key of Object.keys(s.stageDays)) (lists[key] ??= []).push(s.stageDays[key] as StageDays);
+  }
+  const out: Record<string, StageDays> = {};
+  for (const key of Object.keys(lists)) out[key] = meanDays(lists[key] as StageDays[]);
+  return out;
+}
+
 function share(summaries: RunSummary[], test: (s: RunSummary) => boolean): number {
   if (summaries.length === 0) return 0;
   let hits = 0;
@@ -130,14 +167,16 @@ export function aggregateBatch(scenario: Scenario, summaries: RunSummary[], base
     probOnTarget[o.id] = share(summaries, (s) => metricValue(s, o.metric) <= o.target);
   }
 
-  const pKey = `p${scorecard.percentile}` as 'p50' | 'p80' | 'p90';
+  // An unsupported percentile (only possible in hand-edited data) is scored as 80.
+  const pKey = scorecard.percentile === 50 ? 'p50' : scorecard.percentile === 90 ? 'p90' : 'p80';
   const score = scoreValues(scorecard, (key) => stats[key]?.[pKey] ?? Infinity);
 
   const meanWaitDaysByStage = meanByKey(summaries.map((s) => s.waitDaysByStage));
+  const stageDays = meanStageDays(summaries);
   let bottleneck: string | null = null;
   let worst = 0;
-  for (const key of Object.keys(meanWaitDaysByStage)) {
-    const v = meanWaitDaysByStage[key] ?? 0;
+  for (const key of Object.keys(stageDays)) {
+    const v = stageDays[key]?.queued ?? 0;
     if (v > worst) {
       worst = v;
       bottleneck = key;
@@ -156,6 +195,10 @@ export function aggregateBatch(scenario: Scenario, summaries: RunSummary[], base
     meanUtilization: meanByKey(summaries.map((s) => s.utilization)),
     meanWaitDaysByStage,
     bottleneck,
+    meanCommitted: meanByKey(summaries.map((s) => s.committed ?? {})),
+    meanPeakLoad: meanByKey(summaries.map((s) => s.peakLoad ?? {})),
+    meanStageDays: stageDays,
+    meanCauseDays: meanDays(summaries.map((s) => s.causeDays)),
   };
 }
 

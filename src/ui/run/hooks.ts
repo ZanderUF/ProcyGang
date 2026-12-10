@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import type { RefObject } from 'react';
 
 /** Width of an element in CSS pixels, kept up to date with a ResizeObserver. 0 until measured. */
@@ -13,6 +13,29 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
       const entry = entries[0];
       if (entry) setWidth(entry.contentRect.width);
     });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
+/**
+ * Width of an element's content box (inside its padding and any scrollbar),
+ * measured before the first paint and kept up to date. 0 until measured.
+ */
+export function useContentWidth(ref: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      setWidth(Math.max(0, Math.floor(el.clientWidth - padding)));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
   }, [ref]);

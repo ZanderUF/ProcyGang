@@ -45,21 +45,15 @@ export function PersonPanel({
   const patch = (p: Parameters<typeof patchPerson>[2], key?: string) =>
     update((s) => patchPerson(s, person.id, p), key);
 
+  const primary = org.groups.find((g) => g.id === person.groupId);
+  const second = org.groups.find((g) => g.id === person.secondLeadGroupId);
+
   return (
     <>
       <div className="side-block">
         <h2 className="section-title">Selected person</h2>
         <div className="side-name">{person.name}</div>
         <div className="side-grid">
-          <TextField label="Name" required value={person.name} onCommit={(name) => patch({ name })} />
-          <TextField
-            label="Skill"
-            required
-            value={person.skill}
-            options={skills}
-            hint="Matches the skill a stage needs"
-            onCommit={(skill) => patch({ skill: skill.trim().toLowerCase() })}
-          />
           <SelectField
             label="Move to… (primary group)"
             value={person.groupId}
@@ -73,43 +67,6 @@ export function PersonPanel({
             options={secondOptions}
             error={issueAt(issues, `${base}.secondLeadGroupId`)}
             onChange={(v) => patch({ secondLeadGroupId: v === '' ? null : v })}
-          />
-          <NumberField
-            label="Level (speed)"
-            min={0.1}
-            max={3}
-            step={0.05}
-            unit="×"
-            value={person.level}
-            error={issueAt(issues, `${base}.level`)}
-            hint="1 = nominal, 1.25 = 25% faster"
-            onCommit={(level) => patch({ level })}
-          />
-          <NumberField
-            label="Cost per day"
-            min={0}
-            step={50}
-            value={person.costPerDay}
-            onCommit={(costPerDay) => patch({ costPerDay })}
-          />
-          <NumberField
-            label="Variability"
-            min={0}
-            max={1.5}
-            step={0.05}
-            value={person.variability}
-            hint="Spread of task durations, about 0.1 to 0.4"
-            onCommit={(variability) => patch({ variability })}
-          />
-          <NumberField
-            label="Error factor"
-            min={0}
-            max={5}
-            step={0.05}
-            unit="×"
-            value={person.errorFactor}
-            hint="Multiplies each stage's defect chance"
-            onCommit={(errorFactor) => patch({ errorFactor })}
           />
         </div>
         <Slider
@@ -126,12 +83,6 @@ export function PersonPanel({
             {issueAt(issues, `${base}.allocation`)}
           </div>
         ) : null}
-        <CheckField
-          label="Shared specialist (pooled across projects)"
-          checked={person.shared}
-          hint={`Each new assignment waits about ${formatNumber(effects.pooledWaitDays, 2)} d extra before it starts.`}
-          onChange={(shared) => patch({ shared })}
-        />
         <div className="side-row">
           <span>Effective capacity</span>
           <span>
@@ -140,12 +91,87 @@ export function PersonPanel({
         </div>
         {two ? (
           <div className="side-warn">
-            Two leads costs {pct(effects.switchingCost)} of this person's capacity in switching:{' '}
-            {pct(person.allocation)} allocation leaves {pct(capacity)}.
+            Two leads ({primary?.name ?? 'unknown group'} and {second?.name ?? 'unknown group'}) costs{' '}
+            {pct(effects.switchingCost)} of this person's capacity in switching: {pct(person.allocation)} allocation
+            leaves {pct(capacity)}.
           </div>
         ) : (
           <div className="field-hint">One lead, so no switching cost: capacity equals allocation.</div>
         )}
+        {/* Less-used fields are folded away so the structure effects below stay in view. */}
+        <details className="side-details">
+          <summary>Edit details: name, skill, speed, cost</summary>
+          <div className="side-details-body">
+            <div className="side-grid">
+              <TextField label="Name" required value={person.name} onCommit={(name) => patch({ name })} />
+              <TextField
+                label="Skill"
+                required
+                value={person.skill}
+                options={skills}
+                hint="Matches the skill a stage needs"
+                onCommit={(skill) => patch({ skill: skill.trim().toLowerCase() })}
+              />
+              <NumberField
+                label="Level (speed)"
+                min={0.1}
+                max={3}
+                step={0.05}
+                unit="×"
+                value={person.level}
+                error={issueAt(issues, `${base}.level`)}
+                hint="1 = nominal, 1.25 = 25% faster"
+                onCommit={(level) => patch({ level })}
+              />
+              <NumberField
+                label="Cost per day"
+                min={0}
+                step={50}
+                value={person.costPerDay}
+                onCommit={(costPerDay) => patch({ costPerDay })}
+              />
+              <NumberField
+                label="Variability"
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={person.variability}
+                hint="Spread of task durations, about 0.1 to 0.4"
+                onCommit={(variability) => patch({ variability })}
+              />
+              <NumberField
+                label="Error factor"
+                min={0}
+                max={5}
+                step={0.05}
+                unit="×"
+                value={person.errorFactor}
+                hint="Multiplies each stage's defect chance"
+                onCommit={(errorFactor) => patch({ errorFactor })}
+              />
+            </div>
+            <CheckField
+              label="Shared specialist (pooled across projects)"
+              checked={person.shared}
+              hint={`Each new assignment waits about ${formatNumber(effects.pooledWaitDays, 2)} d extra before it starts.`}
+              onChange={(shared) => patch({ shared })}
+            />
+            <div className="side-actions">
+              <button
+                type="button"
+                className="btn btn-small btn-danger"
+                disabled={org.people.length <= 1}
+                title={org.people.length <= 1 ? 'The last person cannot be removed' : `Remove ${person.name}`}
+                onClick={() => {
+                  update((s) => removePerson(s, person.id));
+                  onRemoved();
+                }}
+              >
+                <span>Remove {person.name}</span>
+              </button>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div className="side-block">
@@ -159,6 +185,12 @@ export function PersonPanel({
         ) : (
           <div className="field-hint">No stage in any process needs the skill “{person.skill}”.</div>
         )}
+        {person.shared ? (
+          <div className="field-hint">
+            Shared specialist: each new assignment waits about {formatNumber(effects.pooledWaitDays, 2)} d before it
+            starts.
+          </div>
+        ) : null}
         <div className="side-row">
           <span>Gates approved by</span>
           <span>{chain.join(' → ')}</span>
@@ -169,19 +201,6 @@ export function PersonPanel({
             <b className="mono">{levels}</b>, about{' '}
             <b className="mono">{formatNumber(levels * effects.approvalDaysPerLevel, 1)}</b> d per gate
           </span>
-        </div>
-        <div className="side-actions">
-          <button
-            type="button"
-            className="btn btn-small btn-danger"
-            disabled={org.people.length <= 1}
-            onClick={() => {
-              update((s) => removePerson(s, person.id));
-              onRemoved();
-            }}
-          >
-            Remove {person.name}
-          </button>
         </div>
       </div>
     </>

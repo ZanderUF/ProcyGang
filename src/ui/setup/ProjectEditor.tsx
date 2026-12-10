@@ -1,4 +1,4 @@
-import { NumberField, TextField } from '../components';
+import { NumberField, TextField, plural } from '../components';
 import { useAppStore } from '../store';
 import { patchProject } from './setupEdits';
 import { weekOf } from './shared';
@@ -17,17 +17,17 @@ export function ProjectEditor({ scenario, update }: EditorProps) {
       <div className="card">
         <div className="form-grid">
           <TextField
-            label="Scenario name"
+            label="Variant name"
             required
             value={scenario.name}
-            hint="Names this variant in menus and comparisons"
+            hint="Names this variant of the project in menus and comparisons"
             onCommit={(name) => renameScenario(scenario.id, name)}
           />
           <TextField
             label="Project name"
             required
             value={project.name}
-            hint="Used for the team and project group names in presets"
+            hint="Shown in the top bar; variants with the same project name are listed together"
             onCommit={(name) => update((s) => patchProject(s, { name }))}
           />
           <NumberField
@@ -61,9 +61,10 @@ export function ProjectEditor({ scenario, update }: EditorProps) {
       <div className="card">
         <h3 className="section-title">In this scenario</h3>
         <div className="muted">
-          {project.deliverables.length} deliverables ({hw} hardware, {project.deliverables.length - hw} digital) ·{' '}
-          {scenario.processes.length} processes · {project.milestones.length} milestones ·{' '}
-          {scenario.org.people.length} people in {scenario.org.groups.filter((g) => g.parentId !== null).length} groups
+          {plural(project.deliverables.length, 'deliverable')} ({hw} hardware, {project.deliverables.length - hw}{' '}
+          digital) · {plural(scenario.processes.length, 'process', 'processes')} ·{' '}
+          {plural(project.milestones.length, 'milestone')} · {plural(scenario.org.people.length, 'person', 'people')} in{' '}
+          {plural(scenario.org.groups.filter((g) => g.parentId !== null).length, 'group')}
           {scenario.basedOn ? ' · copied from another variant' : ''}
         </div>
       </div>

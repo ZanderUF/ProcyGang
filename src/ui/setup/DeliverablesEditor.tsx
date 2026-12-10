@@ -44,7 +44,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
               <th scope="col">Process</th>
               <th scope="col">Size</th>
               <th scope="col">Waits for</th>
-              <th scope="col">
+              <th scope="col" className="col-actions">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
@@ -59,7 +59,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
               return (
                 <Fragment key={d.id}>
                   <tr>
-                    <td style={{ minWidth: 140 }}>
+                    <td style={{ minWidth: 150, width: '22%' }}>
                       <TextField
                         label="Name"
                         hideLabel
@@ -83,7 +83,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                         onCommit={(type) => update((s) => patchDeliverable(s, d.id, { type }))}
                       />
                     </td>
-                    <td style={{ minWidth: 132 }}>
+                    <td style={{ minWidth: 150, width: '18%' }}>
                       <SelectField
                         label={`Process of ${d.name}`}
                         hideLabel
@@ -104,7 +104,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                         onCommit={(size) => update((s) => patchDeliverable(s, d.id, { size }))}
                       />
                     </td>
-                    <td style={{ minWidth: 170 }}>
+                    <td className="col-flex">
                       {d.dependsOn.length === 0 ? (
                         <span className="muted">Nothing</span>
                       ) : (
@@ -120,7 +120,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                         </div>
                       ) : null}
                     </td>
-                    <td>
+                    <td className="col-actions">
                       <div className="cell-actions">
                         <button
                           type="button"

@@ -1,23 +1,33 @@
 import { useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { metricValue } from '../../engine/score';
-import type { MetricKey, Scenario } from '../../engine/types';
-import { formatInt, formatMetric, formatMetricShort, formatPercent } from './format';
+import type { Scenario } from '../../engine';
 import {
+  formatInt,
+  formatMetric,
+  formatMetricShort,
+  formatPercent,
+  formatTarget,
+  formatTargetShort,
+  metricUnit,
+} from './format';
+import type { PanelMetricKey } from './format';
+import {
+  METRIC_GROUPS,
   buildChart,
-  countUnreached,
   metricLabel,
   metricOptions,
-  shareAtOrUnder,
+  onTargetShare,
+  runValue,
   targetFor,
+  unreachedFromStats,
 } from './logic';
 import type { BatchEntry } from './resultsStore';
 
 interface DistributionProps {
   scenario: Scenario;
   entry: BatchEntry;
-  metric: MetricKey;
-  onMetricChange: (metric: MetricKey) => void;
+  metric: PanelMetricKey;
+  onMetricChange: (metric: PanelMetricKey) => void;
 }
 
 function pct(x: number): string {
@@ -37,12 +47,15 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
       metric,
       stats,
       target ? target.value : null,
-      summaries.map((s) => metricValue(s, metric)),
+      // Empty for a batch restored without its runs; the chart then uses the stored histogram.
+      summaries.map((s) => runValue(s, metric)),
     );
   }, [metric, stats, target?.value, summaries]);
 
-  const onTarget = target ? shareAtOrUnder(summaries, metric, target.value) : null;
-  const unreached = countUnreached(summaries, metric);
+  const onTarget = target ? onTargetShare(entry.result, metric, target) : null;
+  const unreached = unreachedFromStats(entry.result.n, stats);
+  const scorable = options.find((o) => o.key === metric)?.group !== 'Flow';
+  const isDay = metricUnit(metric) === 'days';
 
   const [hover, setHover] = useState<number | null>(null);
   const [cursor, setCursor] = useState(0);
@@ -64,7 +77,7 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
     barRefs.current[next]?.focus();
   };
 
-  const groups = ['Milestones', 'Project'] as const;
+  const groups = METRIC_GROUPS;
   const markers = chart?.markers ?? [];
   // Tick labels that would collide drop to a lower row.
   const TICK_CLEARANCE = 0.085;
@@ -90,7 +103,7 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
           onChange={(e) => {
             setHover(null);
             setCursor(0);
-            onMetricChange(e.target.value as MetricKey);
+            onMetricChange(e.target.value as PanelMetricKey);
           }}
         >
           {groups.map((group) => {
@@ -112,11 +125,13 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
       {onTarget !== null && target ? (
         <p className="res-lead">
           On target in <b>{formatPercent(onTarget)}</b> of {formatInt(entry.result.n)} runs
-          <span className="res-muted"> · target {formatMetric(metric, target.value)}</span>
+          <span className="res-muted"> · target {formatTarget(metric, target.value)}</span>
         </p>
       ) : (
         <p className="res-lead res-muted">
-          No target is set for this metric. Add it to the scorecard in Setup to score it.
+          {scorable
+            ? 'No target is set for this metric. Add it to the scorecard in Setup to score it.'
+            : 'This measure explains the result; it has no target and is not scored.'}
         </p>
       )}
       {unreached > 0 ? (
@@ -137,7 +152,7 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
                 }}
               >
                 {chart.targetOff === 'below' ? '◂ ' : ''}
-                target {formatMetricShort(metric, target.value)}
+                target {formatTargetShort(metric, target.value)}
                 {chart.targetOff === 'above' ? ' ▸' : ''}
               </span>
             ) : null}
@@ -211,6 +226,17 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
               <span>{formatMetricShort(metric, chart.axisTo)}</span>
             </div>
           )}
+          <dl className="res-percentiles">
+            {markers.map((m) => (
+              <div key={m.label}>
+                <dt>{m.label}</dt>
+                <dd>
+                  <b>{formatMetricShort(metric, m.value)}</b>
+                  {isDay && Number.isFinite(m.value) ? <span>day {Math.round(m.value)}</span> : null}
+                </dd>
+              </div>
+            ))}
+          </dl>
           <p className="res-readout" aria-live="off">
             {hovered ? (
               <>
@@ -218,14 +244,7 @@ export function Distribution({ scenario, entry, metric, onMetricChange }: Distri
                 {formatPercent(hovered.count / Math.max(1, entry.result.n))})
               </>
             ) : (
-              <>
-                {markers.map((m, i) => (
-                  <span key={m.label}>
-                    {i > 0 ? ' · ' : ''}
-                    {m.label} <b>{formatMetricShort(metric, m.value)}</b>
-                  </span>
-                ))}
-              </>
+              'Point at a bar, or use the arrow keys in the chart, to read it.'
             )}
           </p>
           {target ? (

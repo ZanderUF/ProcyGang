@@ -1,26 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import { runBatch } from '../../engine';
-import type { MetricStats, RunSummary, Scenario } from '../../engine/types';
+import type { MetricStats, RunSummary, Scenario } from '../../engine';
 import { applyOrgPreset, sampleScenario } from '../../model';
 import { runChunked } from './batchCore';
 import {
   allMetricStats,
+  batchBaseSeed,
   batchCsv,
   batchJsonSummary,
   buildChart,
   buildOverlay,
+  causeProfile,
   countUnreached,
   defaultMetric,
+  differenceRows,
+  formatDifference,
+  formatDifferenceDelta,
   loadBySkill,
+  mainDifferences,
   metricOptions,
   nearestRun,
+  onTargetShare,
   primaryMetric,
+  runValue,
   scenarioFingerprint,
+  scoringFingerprint,
   shareAtOrUnder,
   shareOnScheduleAndBudget,
+  simulationFingerprint,
   stepPath,
   targetFor,
   topWaits,
+  unreachedFromStats,
+  valuesFromHistogram,
   worstRun,
 } from './logic';
 
@@ -84,6 +96,87 @@ describe('scenarioFingerprint', () => {
     rescored.scorecard.percentile = 50;
     expect(scenarioFingerprint(rescored)).not.toBe(fp);
   });
+
+  it('separates what changes the runs from what only changes the scoring', () => {
+    const sim = simulationFingerprint(base);
+    const score = scoringFingerprint(base);
+
+    // Scoring only: scorecard objectives and percentile, target day, budget.
+    const rescored = structuredClone(base);
+    rescored.scorecard.percentile = 50;
+    const firstObjective = rescored.scorecard.objectives[0];
+    if (!firstObjective) throw new Error('sample has no objectives');
+    firstObjective.target += 5;
+    rescored.project.targetDay += 10;
+    rescored.project.budget += 1000;
+    expect(simulationFingerprint(rescored)).toBe(sim);
+    expect(scoringFingerprint(rescored)).not.toBe(score);
+    for (const edit of [
+      { ...base, project: { ...base.project, targetDay: 1 } },
+      { ...base, project: { ...base.project, budget: 1 } },
+      { ...base, scorecard: { ...base.scorecard, objectives: [] } },
+    ]) {
+      expect(simulationFingerprint(edit)).toBe(sim);
+      expect(scoringFingerprint(edit)).not.toBe(score);
+    }
+
+    // Runs: seed, organization, effects, rules, processes, deliverables, milestones, model constants.
+    const fewerMilestones = { ...base, project: { ...base.project, milestones: base.project.milestones.slice(1) } };
+    const bigger = structuredClone(base);
+    const d = bigger.project.deliverables[0];
+    if (!d) throw new Error('sample is empty');
+    d.size *= 2;
+    for (const edit of [
+      { ...base, seed: base.seed + 1 },
+      { ...base, effects: { ...base.effects, switchingCost: 0.5 } },
+      { ...base, rules: { ...base.rules, wipPerPerson: base.rules.wipPerPerson + 1 } },
+      { ...base, constants: { gateVariability: 0.9 } },
+      applyOrgPreset(base, 'product'),
+      fewerMilestones,
+      bigger,
+    ]) {
+      expect(simulationFingerprint(edit)).not.toBe(sim);
+      expect(scoringFingerprint(edit)).toBe(score);
+    }
+
+    // Recorded input sources are documentation: neither changes.
+    const sourced: Scenario = { ...base, sources: { '*': { source: 'manual', note: 'guess' } } };
+    expect(simulationFingerprint(sourced)).toBe(sim);
+    expect(scoringFingerprint(sourced)).toBe(score);
+  });
+});
+
+describe('batchBaseSeed', () => {
+  it('leaves a seed that can be counted up from unchanged', () => {
+    expect(batchBaseSeed(7, 1000)).toBe(7);
+    expect(batchBaseSeed(0, 5000)).toBe(0);
+    expect(batchBaseSeed(-5, 100)).toBe(-5);
+    expect(batchBaseSeed(2 ** 31, 5000)).toBe(2 ** 31);
+  });
+
+  it('replaces a seed too large to count up from, so runs differ', () => {
+    for (const seed of [1e20, 2 ** 53, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 10, -1e20, 1.5, Infinity, NaN]) {
+      const base = batchBaseSeed(seed, 1000);
+      expect(Number.isSafeInteger(base), String(seed)).toBe(true);
+      expect(base, String(seed)).toBeGreaterThanOrEqual(0);
+      expect(base, String(seed)).toBeLessThan(2 ** 31);
+      const seeds = new Set(Array.from({ length: 1000 }, (_, i) => base + i));
+      expect(seeds.size, String(seed)).toBe(1000);
+    }
+    // The same seed always gives the same batch.
+    expect(batchBaseSeed(1e20, 1000)).toBe(batchBaseSeed(1e20, 1000));
+  });
+
+  it('gives a batch of distinct runs for a seed of 1e20', async () => {
+    const scenario: Scenario = { ...sampleScenario(), seed: 1e20 };
+    const summaries = await runChunked(scenario, 30, batchBaseSeed(scenario.seed, 30), {
+      budgetMs: 50,
+      isCancelled: () => false,
+      onProgress: () => undefined,
+    });
+    expect(new Set(summaries?.map((s) => s.seed)).size).toBe(30);
+    expect(new Set(summaries?.map((s) => s.finishDay)).size).toBeGreaterThan(10);
+  });
 });
 
 describe('nearestRun and worstRun', () => {
@@ -142,7 +235,7 @@ describe('shares', () => {
 
 describe('metrics of a scenario', () => {
   const scenario = sampleScenario();
-  it('lists every milestone and the four project metrics', () => {
+  it('lists every milestone, the four project metrics and the flow measures', () => {
     expect(metricOptions(scenario).map((o) => o.key)).toEqual([
       'milestone:design-freeze',
       'milestone:first-prototype',
@@ -151,7 +244,31 @@ describe('metrics of a scenario', () => {
       'cost',
       'escapedDefects',
       'peakUtilization',
+      'reworkLoops',
+      'handoffs',
+      'days:queued',
+      'days:blocked',
+      'days:handoff',
+      'days:approval',
     ]);
+  });
+  it('reads flow measures from a run, and scorecard metrics as the engine does', () => {
+    const r = run(1, 40, {
+      reworkLoops: 3,
+      handoffs: 7,
+      milestoneDays: { m: 12 },
+      causeDays: { queued: 10, blocked: 20, handoff: 30, active: 40, approval: 50, leadTime: 60 },
+    });
+    expect(runValue(r, 'reworkLoops')).toBe(3);
+    expect(runValue(r, 'handoffs')).toBe(7);
+    expect(runValue(r, 'days:queued')).toBe(10);
+    expect(runValue(r, 'days:blocked')).toBe(20);
+    expect(runValue(r, 'days:handoff')).toBe(30);
+    expect(runValue(r, 'days:approval')).toBe(50);
+    expect(runValue(r, 'finishDay')).toBe(40);
+    expect(runValue(r, 'milestone:m')).toBe(12);
+    expect(runValue(r, 'milestone:other')).toBe(Infinity);
+    expect(runValue(run(1, 40), 'days:queued')).toBeNaN();
   });
   it('picks default and primary metrics from the scorecard', () => {
     expect(defaultMetric(scenario)).toBe('milestone:first-prototype');
@@ -161,12 +278,13 @@ describe('metrics of a scenario', () => {
     expect(primaryMetric(bare)).toBe('finishDay');
   });
   it('finds targets from objectives, then the project', () => {
-    expect(targetFor(scenario, 'milestone:first-prototype')?.value).toBe(50);
+    expect(targetFor(scenario, 'milestone:first-prototype')?.value).toBe(100);
     expect(targetFor(scenario, 'finishDay')?.source).toBe('objective');
     expect(targetFor(scenario, 'milestone:release')).toBeNull();
     const bare: Scenario = { ...scenario, scorecard: { percentile: 80, objectives: [] } };
-    expect(targetFor(bare, 'finishDay')).toEqual({ value: 100, source: 'project' });
-    expect(targetFor(bare, 'cost')).toEqual({ value: 180000, source: 'project' });
+    expect(targetFor(bare, 'finishDay')).toEqual({ value: scenario.project.targetDay, source: 'project' });
+    expect(targetFor(bare, 'cost')).toEqual({ value: scenario.project.budget, source: 'project' });
+    expect(targetFor(bare, 'reworkLoops')).toBeNull();
     expect(targetFor(bare, 'escapedDefects')).toBeNull();
   });
 });
@@ -193,11 +311,38 @@ describe('with a real batch of the sample scenario', () => {
     }
   });
 
+  it('gives the same on-target shares and unreached counts without the runs', () => {
+    const restored = { ...result, summaries: [] };
+    for (const { key } of metricOptions(scenario)) {
+      const target = targetFor(scenario, key);
+      if (target) expect(onTargetShare(restored, key, target), key).toBe(onTargetShare(result, key, target));
+      expect(unreachedFromStats(result.n, stats[key]), key).toBe(countUnreached(result.summaries, key));
+    }
+    const bare: Scenario = { ...scenario, scorecard: { percentile: 80, objectives: [] } };
+    const finish = targetFor(bare, 'finishDay');
+    const cost = targetFor(bare, 'cost');
+    if (!finish || !cost) throw new Error('no project targets');
+    expect(onTargetShare(restored, 'finishDay', finish)).toBe(result.probOnSchedule);
+    expect(onTargetShare(restored, 'cost', cost)).toBe(result.probOnBudget);
+    expect(onTargetShare(restored, 'escapedDefects', { value: 1, source: 'project' })).toBeNull();
+    expect(unreachedFromStats(10, { ...(stats['finishDay'] as MetricStats), histogram: [{ from: 0, to: 1, count: 7 }] })).toBe(3);
+    expect(unreachedFromStats(10, undefined)).toBe(0);
+  });
+
+  it('charts counts from the histogram when the runs are gone', () => {
+    const s = stats['reworkLoops'] as MetricStats;
+    const live = buildChart('reworkLoops', s, null, result.summaries.map((r) => r.reworkLoops));
+    const restored = buildChart('reworkLoops', s, null, []);
+    expect(restored.discrete).toBe(false);
+    expect(restored.bars.reduce((sum, b) => sum + b.count, 0)).toBe(60);
+    expect(live.bars.reduce((sum, b) => sum + b.count, 0)).toBe(60);
+  });
+
   it('lays out a histogram inside the axis, with bars that add up', () => {
     for (const { key } of metricOptions(scenario)) {
       const s = stats[key] as MetricStats;
       const target = targetFor(scenario, key);
-      const values = result.summaries.map((r) => (key === 'escapedDefects' ? r.escapedDefects : NaN));
+      const values = result.summaries.map((r) => runValue(r, key));
       const chart = buildChart(key, s, target ? target.value : null, values);
       expect(chart.bars.length, key).toBeGreaterThan(0);
       expect(chart.bars.reduce((sum, b) => sum + b.count, 0), key).toBe(60);
@@ -214,25 +359,39 @@ describe('with a real batch of the sample scenario', () => {
         expect(m.x, key).toBeGreaterThanOrEqual(0);
         expect(m.x, key).toBeLessThanOrEqual(1);
       }
-      expect(chart.markers.map((m) => m.label)).toEqual(['P50', 'P80', 'P90']);
+      expect(chart.markers.map((m) => m.label)).toEqual(['P10', 'P50', 'P80', 'P90']);
+      expect(chart.markers[0]?.value, key).toBe(s.p10);
     }
   });
 
   it('groups load by skill and ranks waits', () => {
-    const groups = loadBySkill(scenario, result.meanUtilization);
+    const groups = loadBySkill(scenario, result.meanUtilization, result.meanPeakLoad);
     expect(groups.map((g) => g.skill)).toEqual(['electrical', 'mechanical', 'firmware', 'test', 'systems']);
-    expect(groups.map((g) => g.people.length)).toEqual([3, 2, 3, 1, 1]);
+    expect(groups.map((g) => g.people.length)).toEqual([2, 2, 2, 1, 1]);
     const electrical = groups[0];
     if (!electrical) throw new Error('no groups');
-    const mean = electrical.people.reduce((sum, p) => sum + p.utilization, 0) / 3;
+    const mean = electrical.people.reduce((sum, p) => sum + p.utilization, 0) / 2;
     expect(electrical.utilization).toBeCloseTo(mean, 12);
+    // Peak four-week load: per person from the batch, per group the highest member.
+    for (const g of groups) {
+      for (const p of g.people) expect(p.peakLoad).toBe(result.meanPeakLoad?.[p.id]);
+      expect(g.peakLoad).toBe(Math.max(...g.people.map((p) => p.peakLoad ?? 0)));
+    }
+    expect(loadBySkill(scenario, result.meanUtilization)[0]?.peakLoad).toBeNull();
 
-    const waits = topWaits(scenario, result.meanWaitDaysByStage);
+    const waits = topWaits(scenario, result);
     expect(waits.length).toBeLessThanOrEqual(5);
     expect(waits.length).toBeGreaterThan(0);
-    expect(waits[0]?.key).toBe(result.bottleneck);
-    for (let i = 1; i < waits.length; i++) {
-      expect(waits[i - 1]?.days ?? 0).toBeGreaterThanOrEqual(waits[i]?.days ?? 0);
+    // The engine's bottleneck (most queued days) is tagged, wherever it ranks by total wait.
+    expect(result.bottleneck).not.toBeNull();
+    expect(waits.filter((w) => w.bottleneck).map((w) => w.key)).toEqual([result.bottleneck]);
+    for (const w of waits) {
+      expect(w.parts).not.toBeNull();
+      expect((w.parts?.queued ?? 0) + (w.parts?.blocked ?? 0) + (w.parts?.handoff ?? 0)).toBeCloseTo(w.days, 6);
+    }
+    const untagged = waits.filter((w) => !w.bottleneck);
+    for (let i = 1; i < untagged.length; i++) {
+      expect(untagged[i - 1]?.days ?? 0).toBeGreaterThanOrEqual(untagged[i]?.days ?? 0);
     }
     // Names are resolved, not ids.
     expect(waits[0]?.stageName).not.toBe(waits[0]?.key.split('/')[1]);
@@ -288,6 +447,127 @@ describe('with a real batch of the sample scenario', () => {
   });
 });
 
+describe('topWaits', () => {
+  const scenario = sampleScenario();
+  const days = (queued: number, blocked: number) => ({ queued, blocked, handoff: 0, active: 0, approval: 0, leadTime: 0 });
+
+  it('tags the stage with the most queued days, not the longest wait', () => {
+    const waits = topWaits(scenario, {
+      meanWaitDaysByStage: { 'p/a': 50, 'p/b': 20, 'p/c': 5 },
+      meanStageDays: { 'p/a': days(2, 48), 'p/b': days(18, 2), 'p/c': days(5, 0) },
+      bottleneck: 'p/b',
+    });
+    expect(waits.map((w) => w.key)).toEqual(['p/a', 'p/b', 'p/c']);
+    expect(waits.map((w) => w.bottleneck)).toEqual([false, true, false]);
+    expect(waits[0]?.parts).toEqual({ queued: 2, blocked: 48, handoff: 0 });
+  });
+
+  it('keeps the bottleneck in a shortened list and tags nothing when nothing queues', () => {
+    const waits = topWaits(
+      scenario,
+      {
+        meanWaitDaysByStage: { 'p/a': 50, 'p/b': 20, 'p/c': 5 },
+        meanStageDays: { 'p/a': days(0, 50), 'p/b': days(0, 20), 'p/c': days(5, 0) },
+        bottleneck: 'p/c',
+      },
+      2,
+    );
+    expect(waits.map((w) => w.key)).toEqual(['p/a', 'p/c']);
+    expect(waits[1]?.bottleneck).toBe(true);
+    const none = topWaits(scenario, { meanWaitDaysByStage: { 'p/a': 50, 'p/z': 0 }, bottleneck: null });
+    expect(none.map((w) => [w.key, w.bottleneck, w.parts])).toEqual([['p/a', false, null]]);
+  });
+});
+
+describe('why variants differ', () => {
+  const matrix = sampleScenario();
+  const product = applyOrgPreset(matrix, 'product');
+  const matrixProfile = causeProfile(runBatch(matrix, 40));
+  const productProfile = causeProfile(runBatch(product, 40));
+
+  it('takes the means of a batch', () => {
+    const result = runBatch(matrix, 40);
+    const profile = causeProfile(result);
+    const mean = (f: (r: RunSummary) => number) => result.summaries.reduce((sum, r) => sum + f(r), 0) / 40;
+    expect(profile.handoffs).toBeCloseTo(mean((r) => r.handoffs), 9);
+    expect(profile.reworkLoops).toBeCloseTo(mean((r) => r.reworkLoops), 9);
+    expect(profile.peakLoad).toBeCloseTo(mean((r) => r.peakUtilization), 9);
+    expect(profile.days?.handoff).toBeCloseTo(mean((r) => r.causeDays?.handoff ?? NaN), 9);
+    expect(profile.days?.approval).toBeCloseTo(mean((r) => r.causeDays?.approval ?? NaN), 9);
+    // Runs without cause totals (older data) give no day figures rather than zeros.
+    const bare = { ...result, summaries: [run(1, 40), run(2, 50)] };
+    expect(causeProfile(bare).days).toBeNull();
+  });
+
+  it('shows the product team has no hand-offs and fewer approval days than the matrix', () => {
+    expect(productProfile.handoffs).toBe(0);
+    expect(matrixProfile.handoffs).toBeGreaterThan(5);
+    expect(productProfile.days?.approval ?? NaN).toBeLessThan(matrixProfile.days?.approval ?? NaN);
+
+    const rows = differenceRows([
+      { scenario: matrix, profile: matrixProfile },
+      { scenario: product, profile: productProfile },
+    ]);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect([...byId.keys()]).toEqual([
+      'handoffs',
+      'handoffDays',
+      'approvalDays',
+      'queuedDays',
+      'blockedDays',
+      'reworkLoops',
+      'peakLoad',
+      'structureHandoffs',
+      'twoLeads',
+      'shared',
+      'approvalLevels',
+    ]);
+    const handoffs = byId.get('handoffs');
+    expect(handoffs?.values).toEqual([matrixProfile.handoffs, 0]);
+    expect(handoffs?.deltas[0]).toBeNaN();
+    expect(handoffs?.deltas[1]).toBe(-matrixProfile.handoffs);
+    expect(byId.get('handoffDays')?.deltas[1]).toBeCloseTo(-(matrixProfile.days?.handoff ?? NaN), 9);
+    expect(byId.get('approvalDays')?.deltas[1] ?? NaN).toBeLessThan(0);
+    // Structure: the matrix gives people two leads, the product team none.
+    expect(byId.get('twoLeads')?.values[0] ?? 0).toBeGreaterThan(0);
+    expect(byId.get('twoLeads')?.values[1]).toBe(0);
+    expect(byId.get('structureHandoffs')?.values[1]).toBe(0);
+  });
+
+  it('names the biggest differences in words', () => {
+    const why = mainDifferences(productProfile, matrixProfile, 4);
+    expect(why.length).toBeGreaterThan(0);
+    expect(why.some((w) => /^\d+ fewer hand-off days$/.test(w))).toBe(true);
+    expect(why.some((w) => /^\d+ fewer approval days$/.test(w))).toBe(true);
+    expect(mainDifferences(matrixProfile, productProfile, 4).some((w) => /^\d+ more hand-off days$/.test(w))).toBe(true);
+    expect(mainDifferences(productProfile, matrixProfile, 1)).toHaveLength(1);
+    expect(mainDifferences(matrixProfile, matrixProfile)).toEqual([]);
+    expect(mainDifferences({ ...productProfile, days: null }, matrixProfile)).toEqual([]);
+
+    const zero = { queued: 0, blocked: 0, handoff: 0, active: 0, approval: 0, leadTime: 0 };
+    const a = { handoffs: 0, reworkLoops: 0, peakLoad: 1, days: { ...zero, handoff: 2, approval: 30.4, queued: 10.4 } };
+    const b = { handoffs: 0, reworkLoops: 0, peakLoad: 1, days: { ...zero, handoff: 50, approval: 20, queued: 10 } };
+    expect(mainDifferences(a, b, 4)).toEqual(['48 fewer hand-off days', '10 more approval days']);
+    // Blocked days are a knock-on effect: named only when no direct cause differs.
+    const c = { ...a, days: { ...a.days, blocked: 500 } };
+    expect(mainDifferences(c, b)).toEqual(['48 fewer hand-off days', '10 more approval days']);
+    expect(mainDifferences({ ...b, days: { ...b.days, blocked: 12.6 } }, b)).toEqual(['13 more blocked days']);
+  });
+
+  it('formats values and differences', () => {
+    expect(formatDifference('count', 13.94)).toBe('13.9');
+    expect(formatDifference('itemDays', 55.3)).toBe('55 d');
+    expect(formatDifference('share', 4.1)).toBe('410%');
+    expect(formatDifference('itemDays', NaN)).toBe('–');
+    expect(formatDifferenceDelta('itemDays', -55.3)).toBe('-55 d');
+    expect(formatDifferenceDelta('count', 2.52)).toBe('+2.5');
+    expect(formatDifferenceDelta('share', 0.3)).toBe('+30 pts');
+    expect(formatDifferenceDelta('count', 0.01)).toBe('same');
+    expect(formatDifferenceDelta('itemDays', 0)).toBe('same');
+    expect(formatDifferenceDelta('count', NaN)).toBe('');
+  });
+});
+
 describe('buildChart edge cases', () => {
   const stats = (histogram: MetricStats['histogram'], min: number, max: number): MetricStats => ({
     mean: (min + max) / 2,
@@ -315,7 +595,9 @@ describe('buildChart edge cases', () => {
     expect(chart.bars.map((b) => b.height)).toEqual([0.5, 1, 0.25]);
     expect(chart.targetX).toBeCloseTo(1 / 3, 12);
     expect(chart.targetOff).toBeNull();
-    expect(chart.markers[0]?.x).toBeCloseTo(0.5, 12);
+    expect(chart.markers.map((m) => m.label)).toEqual(['P10', 'P50', 'P80', 'P90']);
+    expect(chart.markers[0]?.x).toBe(0);
+    expect(chart.markers[1]?.x).toBeCloseTo(0.5, 12);
     expect(chart.axisFrom).toBe(10);
     expect(chart.axisTo).toBe(40);
   });
@@ -386,6 +668,25 @@ describe('buildOverlay', () => {
     const one = buildOverlay('finishDay', [{ id: 'a', values: [5, 5] }], 4);
     expect(one.to).toBeGreaterThan(one.from);
     expect(one.series[0]?.shares.reduce((a, b) => a + b, 0)).toBe(1);
+  });
+
+  it('stands a histogram in for the runs of a restored batch', () => {
+    const values = valuesFromHistogram({
+      mean: 0,
+      min: 0,
+      max: 20,
+      p10: 0,
+      p50: 0,
+      p80: 0,
+      p90: 0,
+      histogram: [
+        { from: 0, to: 10, count: 2 },
+        { from: 10, to: 20, count: 1 },
+        { from: 20, to: 20, count: 1 },
+      ],
+    });
+    expect(values).toEqual([2.5, 7.5, 15, 20]);
+    expect(valuesFromHistogram(undefined)).toEqual([]);
   });
 
   it('draws a step path that starts and ends on the baseline', () => {

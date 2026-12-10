@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrgPreset } from '../../engine/types';
 import { structureStats, validateScenario } from '../../model';
 import type { PresetName } from '../../model';
@@ -7,7 +7,9 @@ import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { EffectsPanel, GroupPanel, PersonPanel } from './OrgPanels';
 import { MatrixChart, TreeChart } from './StructureChart';
 import type { Selection } from './StructureChart';
-import { addGroup, addPerson, movePerson } from './orgEdits';
+import { isStale, useResultsStore } from '../results/resultsStore';
+import { addGroup, addPerson, movePerson, usesMatrixLayout } from './orgEdits';
+import { approvalSummary } from './orgStats';
 import './org.css';
 
 const PRESETS: { id: PresetName; label: string; sub: string }[] = [
@@ -26,11 +28,11 @@ const TITLES: Record<OrgPreset, string> = {
 };
 
 const SHORT: Record<OrgPreset, string> = {
-  product: 'product',
+  product: 'product team',
   functional: 'functional',
   matrix: 'matrix',
   hybrid: 'hybrid',
-  custom: 'custom',
+  custom: 'custom structure',
 };
 
 export function OrgView() {
@@ -51,7 +53,13 @@ export function OrgView() {
 
   const stats = useMemo(() => structureStats(scenario), [scenario]);
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
-  const isMatrix = org.groups.some((g) => g.kind === 'project');
+  const approval = useMemo(() => approvalSummary(scenario), [scenario]);
+  const entries = useResultsStore((s) => s.entries);
+  // A matrix drawing shows every group directly under the top group, so it is
+  // only used when that is true; deeper hierarchies are drawn as a tree.
+  const hasProjects = org.groups.some((g) => g.kind === 'project');
+  const isMatrix = usesMatrixLayout(org);
+  const chart = useRef<HTMLDivElement>(null);
   const root = org.groups.find((g) => g.parentId === null);
 
   // A selection can go stale after undo or a preset change.
@@ -61,6 +69,21 @@ export function OrgView() {
       : selection?.kind === 'group' && org.groups.some((g) => g.id === selection.id)
         ? selection
         : null;
+
+  // Bring a newly selected person or group into view (it may have been added off-screen).
+  const selectedKey = selected ? `${selected.kind}:${selected.id}` : '';
+  useEffect(() => {
+    if (!selected || !chart.current) return;
+    const attr = selected.kind === 'person' ? 'data-person' : 'data-group';
+    for (const el of chart.current.querySelectorAll(`[${attr}]`)) {
+      if (el.getAttribute(attr) === selected.id) {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        break;
+      }
+    }
+    // Only when the selection itself changes, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey]);
 
   const choosePreset = (preset: PresetName) => {
     if (org.preset === 'custom') {
@@ -163,24 +186,54 @@ export function OrgView() {
         <div className="org-rail-group">
           <h2 className="section-title">Saved structures</h2>
           <div>
-            {scenarios.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className="saved-btn"
-                aria-current={s.id === scenario.id ? 'true' : undefined}
-                onClick={() => setActive(s.id)}
-              >
-                <span>
-                  {s.name}
-                  {s.id === scenario.id ? ' (editing)' : ''}
-                </span>
-                <span className="mono">{SHORT[s.org.preset]}</span>
-              </button>
-            ))}
+            {scenarios.map((s) => {
+              const entry = entries[s.id];
+              const stale = entry ? isStale(entry, s) : false;
+              const score = entry ? Math.round(entry.result.score.total) : null;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="saved-btn"
+                  aria-current={s.id === scenario.id ? 'true' : undefined}
+                  onClick={() => setActive(s.id)}
+                >
+                  <span className="saved-name">
+                    {s.name}
+                    {s.id === scenario.id ? ' (editing)' : ''}
+                    <small>{SHORT[s.org.preset]}</small>
+                  </span>
+                  {score === null ? (
+                    <span className="mono saved-none" title="No batch has been run for this variant yet">
+                      <span aria-hidden="true">–</span>
+                      <span className="sr-only">not run yet</span>
+                    </span>
+                  ) : (
+                    <span
+                      className="mono"
+                      title={
+                        stale
+                          ? `Score ${score} of 100 from the last batch. Edited since: run a batch again.`
+                          : `Score ${score} of 100 from the last batch`
+                      }
+                    >
+                      <span className="sr-only">score </span>
+                      {score}
+                      {stale ? (
+                        <>
+                          <span aria-hidden="true">*</span>
+                          <span className="sr-only"> (edited since)</span>
+                        </>
+                      ) : null}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
           <div className="rail-note">
-            Each is a variant of the scenario. Add or duplicate variants from the Variants menu in the top bar.
+            Score from the last batch of each: – means not run yet, * means edited since. Run a batch from the top bar.
+            Add or duplicate variants in the Variants menu.
           </div>
         </div>
       </aside>
@@ -199,10 +252,13 @@ export function OrgView() {
           {orgIssues.length > 0 ? (
             <span className="field-error">{orgIssues[0]?.message}</span>
           ) : (
-            announce || 'Drag a person to another group, or select them and use “Move to…” on the right. Dashed outline = two leads.'
+            announce ||
+            (hasProjects && !isMatrix
+              ? 'Drawn as a tree because a group reports to a group other than the top one. Dashed outline = two leads; a project group is a second lead.'
+              : 'Drag a person to another group, or select them and use “Move to…” on the right. Dashed outline = two leads.')
           )}
         </div>
-        <div className="org-chart">{isMatrix ? <MatrixChart {...chartProps} /> : <TreeChart {...chartProps} />}</div>
+        <div className="org-chart" ref={chart}>{isMatrix ? <MatrixChart {...chartProps} /> : <TreeChart {...chartProps} />}</div>
         <div className="org-stats" role="group" aria-label="Structure summary">
           <div className="stat">
             <b>{formatNumber(stats.handoffs, 1)}</b>
@@ -213,8 +269,11 @@ export function OrgView() {
             <span>people with two leads</span>
           </div>
           <div className="stat">
-            <b>{stats.maxApprovalLevels}</b>
-            <span>levels to approve a gate</span>
+            <b>{formatNumber(approval.typical, 1)}</b>
+            <span>
+              levels to approve a typical gate
+              {approval.max > approval.typical ? <small>up to {approval.max} for some people</small> : null}
+            </span>
           </div>
           <div className="stat">
             <b>{stats.sharedPeople}</b>

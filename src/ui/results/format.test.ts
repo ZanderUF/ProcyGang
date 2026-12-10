@@ -3,6 +3,11 @@ import {
   formatCost,
   formatCount,
   formatDays,
+  formatDeadline,
+  formatDeadlineShort,
+  formatTarget,
+  formatTargetShort,
+  presetLabel,
   formatDuration,
   formatInt,
   formatMetric,
@@ -105,5 +110,51 @@ describe('durations', () => {
   it('switches from ms to s at one second', () => {
     expect(formatDuration(340.4)).toBe('340 ms');
     expect(formatDuration(1234)).toBe('1.2 s');
+  });
+});
+
+describe('deadlines', () => {
+  it('labels a deadline as the end of the week it closes, not the week after', () => {
+    // Day 50 ends week 10; an outcome on day 52 is in week 11 and late.
+    expect(formatDeadline(50)).toBe('end of week 10 (day 50)');
+    expect(formatWeek(52)).toBe('week 11');
+    expect(formatDeadline(100)).toBe('end of week 20 (day 100)');
+    expect(formatDeadline(175)).toBe('end of week 35 (day 175)');
+    expect(formatDeadlineShort(50)).toBe('end wk 10');
+  });
+  it('gives the day first for a deadline inside a week', () => {
+    expect(formatDeadline(52)).toBe('day 52 (week 11)');
+    expect(formatDeadline(0)).toBe('day 0 (week 1)');
+    expect(formatDeadlineShort(52)).toBe('day 52');
+    expect(formatDeadline(Infinity)).toBe('never');
+    expect(formatDeadline(NaN)).toBe('–');
+  });
+  it('uses deadlines for day targets only', () => {
+    expect(formatTarget('milestone:first-prototype', 50)).toBe('end of week 10 (day 50)');
+    expect(formatTarget('finishDay', 175)).toBe('end of week 35 (day 175)');
+    expect(formatTargetShort('finishDay', 175)).toBe('end wk 35');
+    expect(formatTarget('cost', 950000)).toBe('950,000');
+    expect(formatTarget('escapedDefects', 0)).toBe('0 defects');
+    expect(formatTargetShort('peakUtilization', 2)).toBe('200%');
+  });
+});
+
+describe('flow measures', () => {
+  it('has units and nouns for rework, hand-offs and days by cause', () => {
+    expect(metricUnit('reworkLoops')).toBe('count');
+    expect(metricUnit('handoffs')).toBe('count');
+    expect(metricUnit('days:queued')).toBe('itemDays');
+    expect(metricUnit('milestone:days')).toBe('days');
+    expect(formatMetric('reworkLoops', 1)).toBe('1 rework loop');
+    expect(formatMetric('handoffs', 13.94)).toBe('13.9 hand-offs');
+    expect(formatMetric('days:handoff', 55.3)).toBe('55 d');
+    expect(formatMetricShort('days:approval', 7.25)).toBe('7.3 d');
+    expect(formatRange('handoffs', 10, 12)).toBe('10–12 hand-offs');
+    expect(formatRange('days:queued', 80, 90)).toBe('80–90 d');
+  });
+  it('names presets like the preset buttons', () => {
+    expect(presetLabel('product')).toBe('Product team');
+    expect(presetLabel('matrix')).toBe('Matrix');
+    expect(presetLabel('something-else')).toBe('something-else');
   });
 });

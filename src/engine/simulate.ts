@@ -38,24 +38,53 @@
  *    skill or a full stage.
  *  - All events at the same instant are processed before the dispatcher runs,
  *    so items that become ready together compete by priority.
- *  - Multitasking: with k actively worked items each progresses at
- *    max(0.1, (1/k) x (1 - multitaskPenalty x (k-1))) of the single-item rate.
+ *  - Multitasking: a person with k actively worked items delivers
+ *    max(0.1, 1 - multitaskPenalty x (k-1)) of their single-item output in
+ *    total, shared equally, so each item progresses at that divided by k.
+ *    Total output never exceeds the single-item rate and never rises with k.
+ *  - Person noise and gate noise are lognormal with MEAN 1, so variability
+ *    widens the spread of durations without lengthening them on average.
+ *    Sigma above 2 is read as 2.
  *  - Rework: every latent defect is rolled at each review/test/gate. After 50
  *    loops on one item, catches are ignored (the defects stay on the item and
  *    escape). A reworkTo that is not this stage or an earlier one is ignored.
- *    The first pass of a stage is 1; a loop adds 1 to every stage from the
- *    reworkTo stage to the end of the process.
- *  - Dependencies need only be satisfied once (first completion), so they
- *    never block a rework pass again. A dependency whose blockedStageId is
- *    not in the process is ignored. One that points at an unknown deliverable
- *    or stage can never hold, and the run throws.
+ *    Segment.pass is the number of times the item has ENTERED that stage: 1
+ *    on the first visit, 2 on the first repeat. Only passes above 1 are
+ *    rework and get reworkEffortFactor; a stage after the catching stage that
+ *    the item has not reached yet is still on pass 1 when it gets there.
+ *  - Dependencies need only be satisfied once (first completion, even if that
+ *    completion sent the upstream item back), so they never block a rework
+ *    pass again. A dependency whose blockedStageId is not in the process is
+ *    ignored. One that points at an unknown deliverable or stage can never
+ *    hold, and the run throws.
+ *  - Milestones are stricter than dependencies: a stage condition holds from
+ *    the first time the item completes that stage WITHOUT being sent back by
+ *    it (a failed test or review does not count). A later stage may still
+ *    send the item back through it afterwards.
  *  - Gates use the approval levels of the item's last performer (1 level if
- *    nobody has worked on it yet) with lognormal noise, sigma 0.3.
- *  - utilization = wall-clock time with at least one actively worked item,
- *    divided by finishDay (0 if finishDay is 0).
- *  - waitDaysByStage has an entry (possibly 0) for every stage of every
- *    process that a deliverable uses.
+ *    nobody has worked on it yet) with lognormal noise, sigma
+ *    scenario.constants.gateVariability (default 0.3).
+ *  - Material cost per arrival is Stage.materialCost x the deliverable's
+ *    buildQuantity (default 1).
+ *  - Load figures, all per person:
+ *      utilization = wall-clock time with at least one actively worked item,
+ *        divided by finishDay (0 if finishDay is 0). Never above 1.
+ *      committed   = wall-clock time holding at least one item, INCLUDING
+ *        items locked in a hand-off or pooled wait, divided by finishDay.
+ *      peakLoad    = the highest load in any window of LOAD_WINDOW_DAYS
+ *        consecutive whole days (the whole run if it is shorter). Load in a
+ *        window = (committed time + the person's share of the time items
+ *        spent queued at stages needing their skill, split equally among the
+ *        people with that skill) / window length. It exceeds 1 when more work
+ *        was waiting for the person than they could hold: 2.5 means the work
+ *        on hand would have kept 2.5 such people occupied.
+ *      peakUtilization (run) = the highest peakLoad of any person.
+ *  - stageDays has an entry for every stage of every process that a
+ *    deliverable uses, splitting item-days there by cause. waitDaysByStage is
+ *    queued + blocked + handoff of the same entry.
  *  - A deliverable whose process has no stages finishes on day 0.
+ *  - Bad numbers never hang a run: a duration that is not finite stops the
+ *    run with an error naming the deliverable and stage.
  *
  * RANDOMNESS: every item has its own forked streams per purpose (effort,
  * person noise, defects, catches, hand-off, lead time, gate), so editing one
@@ -66,12 +95,27 @@ import { distributionMean, lognormalNoise, sample, sampleExponential } from './d
 import { approvalLevels, effectiveCapacity, handoffFactor } from './org';
 import { createRng } from './rng';
 import type { Rng } from './rng';
-import type { Person, RunResult, RunSummary, Scenario, Segment, SegmentState, Stage } from './types';
+import type {
+  Person,
+  RunResult,
+  RunSummary,
+  Scenario,
+  Segment,
+  SegmentState,
+  Stage,
+  StageDays,
+} from './types';
 
 export const MAX_REWORK_LOOPS_PER_ITEM = 50;
 export const MAX_EVENTS = 1_000_000;
-const GATE_SIGMA = 0.3;
-const DEFAULT_REWORK_EFFORT_FACTOR = 0.5;
+/** Used when effects.gateVariability is not set. */
+export const DEFAULT_GATE_VARIABILITY = 0.3;
+/** Used when a stage has no reworkEffortFactor. */
+export const DEFAULT_REWORK_EFFORT_FACTOR = 0.5;
+/** A person juggling many items never delivers less than this share of their single-item output. */
+export const MIN_MULTITASK_OUTPUT = 0.1;
+/** Length of the rolling window for peak load, in working days (four weeks). */
+export const LOAD_WINDOW_DAYS = 20;
 
 // --- event queue -----------------------------------------------------------
 
@@ -154,8 +198,25 @@ interface StageRt {
   candidates: number[];
   limit: number;
   inUse: number;
+  /** Queue this stage's ready items wait in: per skill for person stages, per stage otherwise. */
+  queue: ReadyQueue;
+  days: StageDays;
   /** Mean effort of this stage and all later ones, per unit of size. */
   remainingMeanEffort: number;
+}
+
+/**
+ * Ready items that compete for the same capacity, in priority order. Items
+ * for one skill share a queue (they compete for the same people); a gate or
+ * wait stage has its own (its items only compete for its WIP slots).
+ */
+interface ReadyQueue {
+  items: ItemRt[];
+  /** Indices of the people who can serve this queue; empty for gate/wait stages. */
+  people: number[];
+  dirty: boolean;
+  /** Item-days spent queued here, per whole day (person queues only). */
+  buckets: number[];
 }
 
 interface DepRt {
@@ -178,8 +239,12 @@ interface ItemRt {
   dependents: number;
   stageIdx: number;
   pass: number[];
-  /** Day each stage was first completed, -1 if not yet. */
+  /** Day each stage was first completed, -1 if not yet. Used by dependencies. */
   firstDone: number[];
+  /** Day each stage was first completed without sending the item back, -1 if not yet. Used by milestones. */
+  firstPassed: number[];
+  /** Multiplier on material cost. */
+  quantity: number;
   finished: boolean;
   finishDay: number;
   latent: number;
@@ -215,6 +280,31 @@ interface PersonRt {
   busy: number;
   busySince: number;
   freeSince: number;
+  /** Wall-clock time holding at least one item (active or hand-off). */
+  reserved: number;
+  reservedSince: number;
+  /** Reserved time per whole day. */
+  buckets: number[];
+  /** Queue for this person's skill, if any stage in use needs it. */
+  queue: ReadyQueue | undefined;
+}
+
+/** Add the length of [from, to) to per-day buckets (bucket d covers day d to d + 1). */
+function addInterval(buckets: number[], from: number, to: number): void {
+  let day = Math.floor(from);
+  const last = Math.floor(to);
+  while (buckets.length <= last) buckets.push(0);
+  if (day === last) {
+    buckets[day] = (buckets[day] as number) + (to - from);
+    return;
+  }
+  buckets[day] = (buckets[day] as number) + (day + 1 - from);
+  for (day++; day < last; day++) buckets[day] = (buckets[day] as number) + 1;
+  buckets[last] = (buckets[last] as number) + (to - last);
+}
+
+function emptyDays(): StageDays {
+  return { queued: 0, blocked: 0, handoff: 0, active: 0, approval: 0, leadTime: 0 };
 }
 
 function positive(value: number | undefined): number {
@@ -234,6 +324,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
   const root = createRng(seed);
   const wipPerPerson = Math.max(1, Math.floor(positive(rules.wipPerPerson)) || 1);
   const multitaskPenalty = positive(effects.multitaskPenalty);
+  const gateSigma = scenario.constants?.gateVariability ?? DEFAULT_GATE_VARIABILITY;
 
   // --- people ---
   const people: PersonRt[] = org.people.map((person) => ({
@@ -245,6 +336,10 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
     busy: 0,
     busySince: 0,
     freeSince: 0,
+    reserved: 0,
+    reservedSince: 0,
+    buckets: [],
+    queue: undefined,
   }));
   const peopleBySkill = new Map<string, number[]>();
   people.forEach((p, i) => {
@@ -254,7 +349,8 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
   });
 
   // --- processes (only those a deliverable uses) ---
-  const waitDaysByStage: Record<string, number> = {};
+  const stageDays: Record<string, StageDays> = {};
+  const skillQueues = new Map<string, ReadyQueue>();
   const processRt = new Map<string, StageRt[]>();
   const stagesFor = (processId: string, deliverableName: string): StageRt[] => {
     const existing = processRt.get(processId);
@@ -282,7 +378,22 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
         }
       }
       const key = `${process.id}/${stage.id}`;
-      waitDaysByStage[key] = 0;
+      const days = emptyDays();
+      stageDays[key] = days;
+      let queue: ReadyQueue;
+      if (isPersonStage) {
+        const skill = stage.skill as string;
+        const existingQueue = skillQueues.get(skill);
+        if (existingQueue) {
+          queue = existingQueue;
+        } else {
+          queue = { items: [], people: candidates, dirty: false, buckets: [] };
+          skillQueues.set(skill, queue);
+          for (const pi of candidates) (people[pi] as PersonRt).queue = queue;
+        }
+      } else {
+        queue = { items: [], people: [], dirty: false, buckets: [] };
+      }
       return {
         stage,
         key,
@@ -291,6 +402,8 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
         candidates,
         limit: stage.wipLimit === undefined ? Infinity : Math.max(1, Math.floor(stage.wipLimit) || 1),
         inUse: 0,
+        queue,
+        days,
         remainingMeanEffort: 0,
       };
     });
@@ -322,8 +435,10 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       waiters: [],
       dependents: 0,
       stageIdx: 0,
-      pass: stages.map(() => 1),
+      pass: stages.map(() => 0),
       firstDone: stages.map(() => -1),
+      firstPassed: stages.map(() => -1),
+      quantity: d.buildQuantity === undefined ? 1 : positive(d.buildQuantity) || 1,
       finished: false,
       finishDay: 0,
       latent: 0,
@@ -390,11 +505,22 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
   let reworkLoops = 0;
   let handoffs = 0;
   let unfinished = items.length;
-  /** Queued items in priority order. */
-  let ready: ItemRt[] = [];
-  let dispatchNeeded = false;
+  /** Queues whose capacity or content changed since the last dispatch. */
+  let dirtyQueues: ReadyQueue[] = [];
+  const markDirty = (queue: ReadyQueue): void => {
+    if (!queue.dirty) {
+      queue.dirty = true;
+      dirtyQueues.push(queue);
+    }
+  };
 
   const schedule = (time: number, type: number, item: ItemRt): void => {
+    if (!Number.isFinite(time)) {
+      const rt = item.stages[item.stageIdx];
+      throw new Error(
+        `Cannot simulate: "${item.id}" at stage "${rt?.stage.name ?? '?'}" (${rt?.stage.id ?? '?'}) got a duration that is not a finite number. Check the stage's effort, lead time and rework factor, the people's level and variability, and the organization effects.`,
+      );
+    }
     heap.push({ time, seq: seq++, type, item: item.idx, version: item.version });
   };
 
@@ -404,8 +530,24 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       const rt = item.stages[item.stageIdx];
       if (rt) {
         const state = item.segState;
-        if (state === 'queued' || state === 'blocked' || state === 'handoff') {
-          waitDaysByStage[rt.key] = (waitDaysByStage[rt.key] ?? 0) + (t - from);
+        const days = rt.days;
+        switch (state) {
+          case 'queued':
+            days.queued += t - from;
+            if (rt.isPersonStage) addInterval(rt.queue.buckets, from, t);
+            break;
+          case 'blocked':
+            days.blocked += t - from;
+            break;
+          case 'handoff':
+            days.handoff += t - from;
+            break;
+          case 'active':
+            days.active += t - from;
+            break;
+          default:
+            if (rt.stage.kind === 'gate') days.approval += t - from;
+            else days.leadTime += t - from;
         }
         if (recordSegments) {
           const seg: Segment = {
@@ -467,6 +609,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       default:
         item.prio = 0;
     }
+    const ready = rt.queue.items;
     let lo = 0;
     let hi = ready.length;
     while (lo < hi) {
@@ -474,8 +617,9 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       if (precedes(ready[mid] as ItemRt, item)) lo = mid + 1;
       else hi = mid;
     }
-    ready.splice(lo, 0, item);
-    dispatchNeeded = true;
+    if (lo === ready.length) ready.push(item);
+    else ready.splice(lo, 0, item);
+    markDirty(rt.queue);
   };
 
   const releaseWaiters = (item: ItemRt, t: number): void => {
@@ -504,7 +648,8 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       finish(item, t);
       return;
     }
-    materialCost += positive(rt.stage.materialCost);
+    item.pass[item.stageIdx] = (item.pass[item.stageIdx] ?? 0) + 1;
+    materialCost += positive(rt.stage.materialCost) * item.quantity;
     if (!depsSatisfied(item)) {
       item.blocked = true;
       begin(item, 'blocked', t);
@@ -513,8 +658,9 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
     makeReady(item, t);
   };
 
+  /** Progress rate of each of k items one person works at once. k x rate(k) never exceeds 1. */
   const rate = (k: number): number =>
-    k <= 1 ? 1 : Math.max(0.1, (1 / k) * (1 - multitaskPenalty * (k - 1)));
+    k <= 1 ? 1 : Math.max(MIN_MULTITASK_OUTPUT, 1 - multitaskPenalty * (k - 1)) / k;
 
   const updateProgress = (p: PersonRt, t: number): void => {
     const dt = t - p.lastUpdate;
@@ -543,7 +689,11 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
     const stage = rt.stage;
     const pass = item.pass[item.stageIdx] ?? 1;
     const effort = stage.effort ? sample(stage.effort, item.rngEffort) : 0;
-    const reworkFactor = pass > 1 ? (stage.reworkEffortFactor ?? DEFAULT_REWORK_EFFORT_FACTOR) : 1;
+    let reworkFactor = 1;
+    if (pass > 1) {
+      const f = stage.reworkEffortFactor;
+      reworkFactor = typeof f === 'number' && Number.isFinite(f) && f >= 0 ? f : DEFAULT_REWORK_EFFORT_FACTOR;
+    }
     const noise = lognormalNoise(p.person.variability, item.rngNoise);
     item.remaining = Math.max(0, (effort * item.size * reworkFactor * noise) / p.speed);
     begin(item, 'active', t);
@@ -590,7 +740,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
         const last = item.lastPerformer >= 0 ? (people[item.lastPerformer] as PersonRt).person : undefined;
         const levels = last ? approvalLevels(org, last) : 1;
         duration =
-          levels * positive(effects.approvalDaysPerLevel) * lognormalNoise(GATE_SIGMA, item.rngGate);
+          levels * positive(effects.approvalDaysPerLevel) * lognormalNoise(gateSigma, item.rngGate);
       } else {
         duration = stage.leadTime ? sample(stage.leadTime, item.rngLead) : 0;
       }
@@ -599,6 +749,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       return;
     }
     const p = people[personIdx] as PersonRt;
+    if (p.load === 0) p.reservedSince = t;
     p.load++;
     item.person = personIdx;
     item.handoffDefectAdd = 0;
@@ -620,34 +771,56 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
     }
   };
 
+  /**
+   * Start every ready item that can start. Only queues whose content or
+   * capacity changed are scanned, each in priority order, and a skill's queue
+   * is left as soon as none of its people has a free slot.
+   */
   const dispatch = (t: number): void => {
-    dispatchNeeded = false;
-    if (ready.length === 0) return;
-    const rest: ItemRt[] = [];
-    /** Stages found to have nobody free during this pass (capacity only shrinks within a pass). */
-    let noOneFree: Set<number[]> | undefined;
-    for (const item of ready) {
-      const rt = item.stages[item.stageIdx] as StageRt;
-      if (rt.inUse >= rt.limit) {
-        rest.push(item);
-        continue;
-      }
-      let personIdx = -1;
-      if (rt.isPersonStage) {
-        if (noOneFree?.has(rt.candidates)) {
-          rest.push(item);
-          continue;
+    while (dirtyQueues.length > 0) {
+      const batch = dirtyQueues;
+      dirtyQueues = [];
+      for (const queue of batch) {
+        queue.dirty = false;
+        const ready = queue.items;
+        const n = ready.length;
+        if (n === 0) continue;
+        const personQueue = queue.people.length > 0;
+        let free = 0;
+        if (personQueue) {
+          for (const pi of queue.people) {
+            const room = wipPerPerson - (people[pi] as PersonRt).load;
+            if (room > 0) free += room;
+          }
+          if (free === 0) continue;
         }
-        personIdx = choosePerson(item, rt);
-        if (personIdx < 0) {
-          (noOneFree ??= new Set()).add(rt.candidates);
-          rest.push(item);
-          continue;
+        let kept = 0;
+        let i = 0;
+        for (; i < n; i++) {
+          if (personQueue && free === 0) break;
+          const item = ready[i] as ItemRt;
+          const rt = item.stages[item.stageIdx] as StageRt;
+          if (rt.inUse >= rt.limit) {
+            ready[kept++] = item;
+            continue;
+          }
+          let personIdx = -1;
+          if (personQueue) {
+            personIdx = choosePerson(item, rt);
+            if (personIdx < 0) {
+              ready[kept++] = item;
+              continue;
+            }
+            free--;
+          }
+          start(item, rt, personIdx, t);
+        }
+        if (kept !== i) {
+          for (; i < n; i++) ready[kept++] = ready[i] as ItemRt;
+          ready.length = kept;
         }
       }
-      start(item, rt, personIdx, t);
     }
-    ready = rest;
   };
 
   const completeStage = (item: ItemRt, t: number): void => {
@@ -655,7 +828,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
     const stage = rt.stage;
     closeSegment(item, t);
     rt.inUse--;
-    dispatchNeeded = true;
+    if (rt.limit !== Infinity) markDirty(rt.queue);
     const firstTime = (item.firstDone[item.stageIdx] ?? -1) < 0;
     if (firstTime) item.firstDone[item.stageIdx] = t;
 
@@ -680,13 +853,15 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
           if (target >= 0 && target <= item.stageIdx) {
             item.loops++;
             reworkLoops++;
-            for (let j = target; j < item.pass.length; j++) item.pass[j] = (item.pass[j] ?? 1) + 1;
             next = target;
           }
         }
       }
     }
     item.handoffDefectAdd = 0;
+    if (next > item.stageIdx && (item.firstPassed[item.stageIdx] ?? -1) < 0) {
+      item.firstPassed[item.stageIdx] = t;
+    }
     item.stageIdx = next;
     if (firstTime) releaseWaiters(item, t);
     arrive(item, t);
@@ -707,7 +882,12 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       if (at >= 0) p.active.splice(at, 1);
       if (p.active.length === 0) p.busy += t - p.busySince;
       p.load--;
+      if (p.load === 0) {
+        p.reserved += t - p.reservedSince;
+        if (t > p.reservedSince) addInterval(p.buckets, p.reservedSince, t);
+      }
       p.freeSince = t;
+      if (p.queue) markDirty(p.queue);
       item.version++;
       reschedule(p, t);
       // Close the active segment while item.person is still set, then hand over.
@@ -755,7 +935,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       }
       handle(ev, t);
     }
-    if (dispatchNeeded) dispatch(t);
+    if (dirtyQueues.length > 0) dispatch(t);
   }
   if (unfinished > 0) {
     throw new Error(
@@ -774,11 +954,43 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
   let laborCost = 0;
   let peakUtilization = 0;
   const utilization: Record<string, number> = {};
+  const committed: Record<string, number> = {};
+  const peakLoad: Record<string, number> = {};
+  const days = Math.ceil(finishDay);
+  const window = Math.min(LOAD_WINDOW_DAYS, days);
+  const windowLength = Math.min(LOAD_WINDOW_DAYS, finishDay);
   for (const p of people) {
     laborCost += positive(p.person.costPerDay) * positive(p.person.allocation) * finishDay;
-    const u = finishDay > 0 ? p.busy / finishDay : 0;
-    utilization[p.person.id] = u;
-    if (u > peakUtilization) peakUtilization = u;
+    utilization[p.person.id] = finishDay > 0 ? p.busy / finishDay : 0;
+    committed[p.person.id] = finishDay > 0 ? p.reserved / finishDay : 0;
+    let peak = 0;
+    if (windowLength > 0) {
+      const queueBuckets = p.queue?.buckets;
+      const sharers = p.queue?.people.length ?? 1;
+      const at = (d: number): number => (p.buckets[d] ?? 0) + (queueBuckets?.[d] ?? 0) / sharers;
+      let sum = 0;
+      for (let d = 0; d < days; d++) {
+        sum += at(d);
+        if (d >= window) sum -= at(d - window);
+        if (d >= window - 1 && sum > peak) peak = sum;
+      }
+      peak /= windowLength;
+    }
+    peakLoad[p.person.id] = peak;
+    if (peak > peakUtilization) peakUtilization = peak;
+  }
+
+  const waitDaysByStage: Record<string, number> = {};
+  const causeDays = emptyDays();
+  for (const key of Object.keys(stageDays)) {
+    const d = stageDays[key] as StageDays;
+    waitDaysByStage[key] = d.queued + d.blocked + d.handoff;
+    causeDays.queued += d.queued;
+    causeDays.blocked += d.blocked;
+    causeDays.handoff += d.handoff;
+    causeDays.active += d.active;
+    causeDays.approval += d.approval;
+    causeDays.leadTime += d.leadTime;
   }
 
   const milestoneDays: Record<string, number> = {};
@@ -789,7 +1001,7 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
       let reached = -1;
       if (item) {
         if (c.stageId === undefined) reached = item.finishDay;
-        else reached = item.firstDone[item.stages.findIndex((s) => s.stage.id === c.stageId)] ?? -1;
+        else reached = item.firstPassed[item.stages.findIndex((s) => s.stage.id === c.stageId)] ?? -1;
       }
       if (reached < 0) {
         day = -1;
@@ -827,6 +1039,10 @@ export function runSimulation(scenario: Scenario, seed: number, recordSegments: 
     utilization,
     peakUtilization,
     waitDaysByStage,
+    committed,
+    peakLoad,
+    stageDays,
+    causeDays,
     segments: sorted,
     itemFinishDays,
   };
@@ -852,5 +1068,9 @@ export function toSummary(run: RunResult): RunSummary {
     utilization: run.utilization,
     peakUtilization: run.peakUtilization,
     waitDaysByStage: run.waitDaysByStage,
+    committed: run.committed,
+    peakLoad: run.peakLoad,
+    stageDays: run.stageDays,
+    causeDays: run.causeDays,
   };
 }

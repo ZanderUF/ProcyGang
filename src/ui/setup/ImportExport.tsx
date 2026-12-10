@@ -5,13 +5,15 @@ import type { EditorProps } from './shared';
 export function ImportExport({ scenario }: Pick<EditorProps, 'scenario'>) {
   const importScenario = useAppStore((s) => s.importScenario);
   const exportScenario = useAppStore((s) => s.exportScenario);
+  // Set by the store when this scenario was just imported; survives the remount that the import causes.
+  const imported = useAppStore((s) => (s.lastImport?.id === scenario.id ? s.lastImport : null));
   const exportId = useId();
   const pasteId = useId();
   const fileId = useId();
   const exportBox = useRef<HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState('');
   const [paste, setPaste] = useState('');
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [result, setResult] = useState<{ ok: false; text: string } | null>(null);
 
   const json = exportScenario(scenario.id);
 
@@ -28,12 +30,9 @@ export function ImportExport({ scenario }: Pick<EditorProps, 'scenario'>) {
 
   const doImport = (text: string, source: string) => {
     const res = importScenario(text);
-    if (res.ok) {
-      // The import becomes the active scenario, which remounts this view.
-      setResult({ ok: true, text: `Imported from ${source} as a new variant.` });
-    } else {
-      setResult({ ok: false, text: res.error });
-    }
+    // On success the import becomes the active scenario, which remounts this
+    // view; the confirmation then comes from the store's `lastImport`.
+    setResult(res.ok ? null : { ok: false, text: `${source}: ${res.error}` });
   };
 
   return (
@@ -100,12 +99,16 @@ export function ImportExport({ scenario }: Pick<EditorProps, 'scenario'>) {
           />
         </div>
         <div className="row" style={{ alignItems: 'center' }}>
-          <button type="button" className="btn" disabled={paste.trim() === ''} onClick={() => doImport(paste, 'pasted text')}>
+          <button type="button" className="btn" disabled={paste.trim() === ''} onClick={() => doImport(paste, 'Pasted text')}>
             Import pasted JSON
           </button>
           {result ? (
-            <span className={result.ok ? 'io-msg io-ok' : 'field-error'} role={result.ok ? 'status' : 'alert'}>
+            <span className="field-error" role="alert">
               {result.text}
+            </span>
+          ) : imported ? (
+            <span className="io-msg io-ok" role="status">
+              ✓ Imported as “{imported.name}”. It is now the scenario you are editing.
             </span>
           ) : null}
         </div>

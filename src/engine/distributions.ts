@@ -59,8 +59,16 @@ export function sampleExponential(mean: number, rng: Rng): number {
   return -mean * Math.log(1 - rng.next());
 }
 
-/** Lognormal multiplier with median 1; exactly 1 when sigma is not positive. */
+/** Largest sigma lognormalNoise uses; larger values are read as this. */
+export const MAX_NOISE_SIGMA = 2;
+
+/**
+ * Lognormal multiplier with MEAN 1 (median exp(-sigma^2/2)), so a larger sigma
+ * widens the spread without making the average longer. Exactly 1 when sigma is
+ * not a positive number; sigma above MAX_NOISE_SIGMA is read as that.
+ */
 export function lognormalNoise(sigma: number, rng: Rng): number {
   if (!(sigma > 0)) return 1;
-  return Math.exp(sigma * rng.normal());
+  const s = Math.min(sigma, MAX_NOISE_SIGMA);
+  return Math.exp(s * rng.normal() - (s * s) / 2);
 }

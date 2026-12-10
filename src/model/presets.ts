@@ -1,7 +1,10 @@
 /**
  * Organization presets. Each one rebuilds the groups and reporting lines
  * around the same people, so structures can be compared on an otherwise
- * identical scenario (FR-O5).
+ * identical scenario (FR-O5). A preset changes ONLY structure: each person's
+ * group, second lead and whether they are a shared specialist. Capacity
+ * (allocation), skill, level, variability, error factor and cost are kept, so
+ * a difference between two presets is caused by structure alone.
  */
 import type { Group, OrgPreset, Person, Scenario } from '../engine/types';
 import { slug } from './ids';
@@ -11,8 +14,18 @@ export type PresetName = Exclude<OrgPreset, 'custom'>;
 export const PRESET_NAMES: readonly PresetName[] = ['product', 'functional', 'matrix', 'hybrid'];
 
 export const ROOT_GROUP_ID = 'g-root';
-/** Allocation given to split-time people in the matrix preset. */
-export const MATRIX_SPLIT_ALLOCATION = 0.6;
+
+/** What each preset changes, for display where a preset is chosen. */
+export const PRESET_DESCRIPTIONS: Record<PresetName, string> = {
+  product:
+    'One team that approves its own gates. Nobody is shared and nobody has a second lead. No hand-offs between groups.',
+  functional:
+    'One group per skill under the head of engineering, who approves gates. Work is handed off between groups; one-person skills are shared specialists with a pooled wait.',
+  matrix:
+    'Function groups plus a project lead for everyone: two leads cost each person the switching cost, gates need one more approval, hand-offs are halved. One-person skills are shared specialists.',
+  hybrid:
+    'A dedicated team that approves its own gates for skills with two or more people; each one-person skill sits in a shared pool, with hand-offs to and from the team.',
+};
 
 /** "electrical" -> "Electrical". */
 export function skillLabel(skill: string): string {
@@ -38,9 +51,26 @@ function rootGroup(): Group {
   };
 }
 
-function functionGroup(skill: string): Group {
+/**
+ * A distinct group id per distinct skill string. Skills whose slugs collide
+ * ("C++" and "C#", "Test" and "test") get a numeric suffix: g-fn-c, g-fn-c-2.
+ */
+function groupIds(prefix: string, skills: readonly string[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  const used = new Set<string>();
+  for (const skill of skills) {
+    const stem = `${prefix}${slug(skill)}`;
+    let id = stem;
+    for (let n = 2; used.has(id); n++) id = `${stem}-${n}`;
+    used.add(id);
+    ids.set(skill, id);
+  }
+  return ids;
+}
+
+function functionGroup(skill: string, id: string): Group {
   return {
-    id: `g-fn-${slug(skill)}`,
+    id,
     name: skillLabel(skill),
     kind: 'function',
     parentId: ROOT_GROUP_ID,
@@ -49,9 +79,9 @@ function functionGroup(skill: string): Group {
   };
 }
 
-function poolGroup(skill: string): Group {
+function poolGroup(skill: string, id: string): Group {
   return {
-    id: `g-pool-${slug(skill)}`,
+    id,
     name: `${skillLabel(skill)} pool`,
     kind: 'pool',
     parentId: ROOT_GROUP_ID,
@@ -60,8 +90,8 @@ function poolGroup(skill: string): Group {
   };
 }
 
-/** The identity of a person that every preset keeps. */
-function base(p: Person): Omit<Person, 'groupId' | 'secondLeadGroupId' | 'shared' | 'allocation'> {
+/** Everything about a person that every preset keeps. */
+function base(p: Person): Omit<Person, 'groupId' | 'secondLeadGroupId' | 'shared'> {
   return {
     id: p.id,
     name: p.name,
@@ -69,6 +99,7 @@ function base(p: Person): Omit<Person, 'groupId' | 'secondLeadGroupId' | 'shared
     level: p.level,
     variability: p.variability,
     errorFactor: p.errorFactor,
+    allocation: p.allocation,
     costPerDay: p.costPerDay,
   };
 }
@@ -80,18 +111,19 @@ function base(p: Person): Omit<Person, 'groupId' | 'secondLeadGroupId' | 'shared
  * - functional: one group per skill under the head of engineering;
  *               one-person skills are shared specialists.
  * - matrix:     function groups as primary lead plus a project lead for
- *               everyone. The first person of each skill that has two or more
- *               people is at 60% (split time); one-person skills are shared.
+ *               everyone (the switching cost applies to all); one-person
+ *               skills are shared.
  * - hybrid:     a dedicated team for the skills with two or more people;
  *               each one-person skill sits in its own shared pool.
  *
  * Deterministic and idempotent. People keep id, name, skill, level,
- * variability, errorFactor and costPerDay.
+ * variability, errorFactor, allocation and costPerDay.
  */
 export function applyOrgPreset(scenario: Scenario, preset: PresetName): Scenario {
   const people = scenario.org.people;
   const counts = skillCounts(people);
   const skills = [...counts.keys()];
+  const fnIds = groupIds('g-fn-', skills);
   const projectName = scenario.project.name.trim() || 'Project';
   const root = rootGroup();
   let groups: Group[];
@@ -110,7 +142,6 @@ export function applyOrgPreset(scenario: Scenario, preset: PresetName): Scenario
       groups = [root, team];
       nextPeople = people.map((p) => ({
         ...base(p),
-        allocation: 1,
         groupId: team.id,
         secondLeadGroupId: null,
         shared: false,
@@ -118,11 +149,10 @@ export function applyOrgPreset(scenario: Scenario, preset: PresetName): Scenario
       break;
     }
     case 'functional': {
-      groups = [root, ...skills.map(functionGroup)];
+      groups = [root, ...skills.map((s) => functionGroup(s, fnIds.get(s) as string))];
       nextPeople = people.map((p) => ({
         ...base(p),
-        allocation: 1,
-        groupId: `g-fn-${slug(p.skill)}`,
+        groupId: fnIds.get(p.skill) as string,
         secondLeadGroupId: null,
         shared: counts.get(p.skill) === 1,
       }));
@@ -137,20 +167,13 @@ export function applyOrgPreset(scenario: Scenario, preset: PresetName): Scenario
         leadTitle: 'Project lead',
         canApproveGates: false,
       };
-      groups = [root, ...skills.map(functionGroup), project];
-      const seen = new Set<string>();
-      nextPeople = people.map((p) => {
-        const firstOfSkill = !seen.has(p.skill);
-        seen.add(p.skill);
-        const many = (counts.get(p.skill) ?? 0) >= 2;
-        return {
-          ...base(p),
-          allocation: firstOfSkill && many ? MATRIX_SPLIT_ALLOCATION : 1,
-          groupId: `g-fn-${slug(p.skill)}`,
-          secondLeadGroupId: project.id,
-          shared: !many,
-        };
-      });
+      groups = [root, ...skills.map((s) => functionGroup(s, fnIds.get(s) as string)), project];
+      nextPeople = people.map((p) => ({
+        ...base(p),
+        groupId: fnIds.get(p.skill) as string,
+        secondLeadGroupId: project.id,
+        shared: counts.get(p.skill) === 1,
+      }));
       break;
     }
     case 'hybrid': {
@@ -163,13 +186,13 @@ export function applyOrgPreset(scenario: Scenario, preset: PresetName): Scenario
         canApproveGates: true,
       };
       const single = skills.filter((s) => counts.get(s) === 1);
-      groups = [root, team, ...single.map(poolGroup)];
+      const poolIds = groupIds('g-pool-', single);
+      groups = [root, team, ...single.map((s) => poolGroup(s, poolIds.get(s) as string))];
       nextPeople = people.map((p) => {
         const pooled = counts.get(p.skill) === 1;
         return {
           ...base(p),
-          allocation: 1,
-          groupId: pooled ? `g-pool-${slug(p.skill)}` : team.id,
+            groupId: pooled ? (poolIds.get(p.skill) as string) : team.id,
           secondLeadGroupId: null,
           shared: pooled,
         };

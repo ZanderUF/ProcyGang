@@ -46,7 +46,10 @@ export interface Stage {
   effort?: Distribution;
   /** Calendar working days with nobody assigned. wait stages. */
   leadTime?: Distribution;
-  /** Cost incurred each time an item enters this stage. */
+  /**
+   * Cost incurred each time an item enters this stage (rework passes
+   * included), per unit of the deliverable's `buildQuantity`.
+   */
   materialCost?: number;
   /** Probability that one pass through this stage adds a latent defect (0..1). */
   defectProb?: number;
@@ -57,7 +60,7 @@ export interface Stage {
    * stage in the same process. The item then repeats every stage from there.
    */
   reworkTo?: string;
-  /** Multiplier on effort for passes after the first. Default 0.5. */
+  /** Multiplier on effort when the item repeats this stage (pass 2 and later). Default 0.5. */
   reworkEffortFactor?: number;
   /** Maximum items active in this stage at once. Omitted = unlimited. */
   wipLimit?: number;
@@ -79,8 +82,10 @@ export interface Dependency {
   /** The upstream deliverable. */
   deliverableId: string;
   /**
-   * The upstream deliverable must have completed this stage (first time is
-   * enough). Omitted = it must be completely finished.
+   * The upstream deliverable must have completed this stage. The first
+   * completion is enough, even one where a test or review there sent the
+   * item back (the downstream work can start on the first version).
+   * Omitted = it must be completely finished.
    */
   upstreamStageId?: string;
   /**
@@ -99,12 +104,21 @@ export interface Deliverable {
   processId: string;
   /** Scales every stage's effort. 1 = nominal. */
   size: number;
+  /**
+   * Units built per pass (FR-D1). Multiplies `Stage.materialCost` every time
+   * the item enters a stage that has one. Omitted = 1.
+   */
+  buildQuantity?: number;
   dependsOn: Dependency[];
 }
 
 export interface MilestoneCondition {
   deliverableId: string;
-  /** Stage the deliverable must have completed. Omitted = finished. */
+  /**
+   * Stage the deliverable must have PASSED: completed without that stage
+   * sending it back for rework. A failed test or review does not count; the
+   * condition holds from the first pass that succeeds. Omitted = finished.
+   */
   stageId?: string;
 }
 
@@ -154,7 +168,11 @@ export interface Person {
   skill: string;
   /** Speed multiplier. 1 = nominal, 1.25 = 25% faster. */
   level: number;
-  /** Log-space std dev of the noise on this person's task durations. ~0.1–0.4. */
+  /**
+   * Log-space std dev of the noise on this person's task durations. ~0.1–0.4.
+   * The noise has mean 1, so this changes predictability only, not average
+   * speed (that is `level`). Values above 2 are read as 2.
+   */
   variability: number;
   /** Multiplier on `Stage.defectProb` for work this person does. 1 = nominal. */
   errorFactor: number;
@@ -163,7 +181,10 @@ export interface Person {
   costPerDay: number;
   /** Primary group: who directs this person's work. */
   groupId: string;
-  /** Second lead (matrix). null/undefined = one lead only. */
+  /**
+   * Second lead (matrix). null/undefined = one lead only. A value equal to
+   * `groupId` also counts as one lead.
+   */
   secondLeadGroupId?: string | null;
   /**
    * Shared specialist pooled across projects. Each new assignment waits an
@@ -190,8 +211,35 @@ export interface OrgEffects {
   switchingCost: number;
   /** Mean extra wait before a shared specialist starts an assignment. */
   pooledWaitDays: number;
-  /** Fraction of speed lost per additional item a person works concurrently. */
+  /**
+   * Fraction of a person's total output lost per additional item they work
+   * concurrently (0..1). Total output never falls below 10%.
+   */
   multitaskPenalty: number;
+}
+
+/**
+ * Model constants that were fixed in the engine, made replaceable (FR-P0).
+ * Kept apart from OrgEffects, whose fields are all required.
+ */
+export interface ModelConstants {
+  /**
+   * Log-space std dev of the noise on gate approval time (mean 1).
+   * Omitted = 0.3.
+   */
+  gateVariability?: number;
+}
+
+/**
+ * Where a model input came from (FR-P0).
+ * - template: shipped default, never edited
+ * - manual:   entered or changed by a user
+ * - data:     derived from project data
+ */
+export interface InputSource {
+  source: 'template' | 'manual' | 'data';
+  /** Free text: who, when, which data set. */
+  note?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -216,7 +264,9 @@ export interface Rules {
  * - finishDay:        day the last deliverable finished
  * - cost:             labor + material
  * - escapedDefects:   latent defects still on deliverables at the end
- * - peakUtilization:  highest utilization of any one person (0..1+)
+ * - peakUtilization:  peak load of the most loaded person: highest load in
+ *                     any four-week window, queued work included, so it can
+ *                     exceed 1 (see RunSummary.peakLoad)
  * - milestone:<id>:   day that milestone was reached
  */
 export type MetricKey =
@@ -260,6 +310,15 @@ export interface Scenario {
   effects: OrgEffects;
   rules: Rules;
   scorecard: Scorecard;
+  /** Optional overrides of engine constants. Omitted = engine defaults. */
+  constants?: ModelConstants;
+  /**
+   * Recorded source of model inputs (FR-P0), keyed by the same dot-separated
+   * paths the validation issues use (for example
+   * `processes.<processId>.stages.<stageId>.effort`, `org.effects.switchingCost`).
+   * The key `*` is the default for every input not listed. Not read by the engine.
+   */
+  sources?: Record<string, InputSource>;
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +344,11 @@ export interface Segment {
   to: number;
   /** Set when state is 'active'. */
   personId?: string;
-  /** 1 for the first pass through this stage, 2+ for rework passes. */
+  /**
+   * How many times the item has entered this stage: 1 on its first visit,
+   * 2+ when it repeats the stage after being sent back (rework). A stage the
+   * item reaches for the first time after a rework loop elsewhere is pass 1.
+   */
   pass: number;
 }
 
@@ -302,11 +365,63 @@ export interface RunSummary {
   handoffs: number;
   /** Milestone id → day reached. */
   milestoneDays: Record<string, number>;
-  /** Person id → busy days / available days, up to finishDay. */
+  /**
+   * Person id → share of the run (day 0 to finishDay) during which the person
+   * was actively working on at least one item. 0..1. Time the person is held
+   * by an item that is still in a hand-off or pooled wait is NOT included
+   * (see `committed`).
+   */
   utilization: Record<string, number>;
+  /**
+   * Peak load of the most loaded person: the largest value in `peakLoad`.
+   * Can exceed 1.
+   */
   peakUtilization: number;
-  /** `${processId}/${stageId}` → total days items spent queued, blocked or in hand-off there. */
+  /**
+   * `${processId}/${stageId}` → total days items spent queued, blocked or in
+   * hand-off there (the sum of those three parts of `stageDays`). Gate
+   * approval time and lead time are not included.
+   */
   waitDaysByStage: Record<string, number>;
+  /**
+   * Person id → share of the run during which the person was holding at
+   * least one item, whether working on it or waiting for it to arrive
+   * (hand-off, pooled wait). 0..1, never below `utilization`.
+   * Always set by the engine.
+   */
+  committed?: Record<string, number>;
+  /**
+   * Person id → highest load in any window of 20 consecutive working days
+   * (four weeks; the whole run if shorter). Load = (time holding at least one item + the
+   * person's share of the time items spent queued for their skill, split
+   * equally among the people with that skill) / window length. Above 1 means
+   * more work was on hand than the person could hold: 2.5 = the work would
+   * have occupied 2.5 such people. Always set by the engine.
+   */
+  peakLoad?: Record<string, number>;
+  /** `${processId}/${stageId}` → item-days spent there, by cause. Always set by the engine. */
+  stageDays?: Record<string, StageDays>;
+  /** `stageDays` summed over all stages. Always set by the engine. */
+  causeDays?: StageDays;
+}
+
+/**
+ * Item-days by what the item was doing. One item for one day is 1, so two
+ * items waiting together for a day count 2.
+ */
+export interface StageDays {
+  /** Ready, waiting for a person with the skill or for a WIP slot. */
+  queued: number;
+  /** Waiting for a dependency on another deliverable. */
+  blocked: number;
+  /** In transit between groups, or waiting on a shared specialist. */
+  handoff: number;
+  /** Being worked on by a person. */
+  active: number;
+  /** In a gate, waiting for approval. */
+  approval: number;
+  /** In a wait stage (vendor lead time). */
+  leadTime: number;
 }
 
 export interface RunResult extends RunSummary {
@@ -386,6 +501,19 @@ export interface BatchResult {
   meanUtilization: Record<string, number>;
   /** `${processId}/${stageId}` → mean of waitDaysByStage across runs. */
   meanWaitDaysByStage: Record<string, number>;
-  /** Key of the stage with the largest mean wait, or null if nothing waits. */
+  /**
+   * Key of the stage where items spend the most time QUEUED for a person or
+   * a WIP slot (largest mean `stageDays.queued`), or null if nothing queues.
+   * Time blocked on dependencies, in hand-offs, approvals or lead time does
+   * not count: more capacity at the stage would not relieve it.
+   */
   bottleneck: string | null;
+  /** Person id → mean `committed` across runs. Always set by the engine. */
+  meanCommitted?: Record<string, number>;
+  /** Person id → mean `peakLoad` across runs. Always set by the engine. */
+  meanPeakLoad?: Record<string, number>;
+  /** `${processId}/${stageId}` → mean `stageDays` across runs. Always set by the engine. */
+  meanStageDays?: Record<string, StageDays>;
+  /** Mean `causeDays` across runs. Always set by the engine. */
+  meanCauseDays?: StageDays;
 }

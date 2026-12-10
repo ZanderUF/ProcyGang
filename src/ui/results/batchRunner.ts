@@ -5,7 +5,7 @@
  */
 import { errorText, runChunked } from './batchCore';
 import type { WorkerRequest, WorkerResponse } from './batchCore';
-import type { RunSummary, Scenario } from '../../engine/types';
+import type { RunSummary, Scenario } from '../../engine';
 
 export interface BatchCallbacks {
   onProgress: (done: number, total: number) => void;

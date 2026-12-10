@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { simulate, toSummary } from './simulate';
+import { LOAD_WINDOW_DAYS, simulate, toSummary } from './simulate';
 import { snapshotAt } from './snapshot';
 import {
   DEFAULT_EFFECTS,
@@ -98,11 +98,57 @@ describe('no-variance scenario', () => {
   it('reports utilization, waits and counters', () => {
     expect(run.utilization['dev']).toBeCloseTo(9 / 23, 12);
     expect(run.utilization['qa']).toBeCloseTo(6 / 23, 12);
-    expect(run.peakUtilization).toBeCloseTo(9 / 23, 12);
     expect(run.waitDaysByStage).toEqual({ 'p/design': 3, 'p/fab': 0, 'p/test': 0 });
+    expect(run.stageDays).toEqual({
+      'p/design': { queued: 3, blocked: 0, handoff: 0, active: 9, approval: 0, leadTime: 0 },
+      'p/fab': { queued: 0, blocked: 0, handoff: 0, active: 0, approval: 0, leadTime: 20 },
+      'p/test': { queued: 0, blocked: 0, handoff: 0, active: 6, approval: 0, leadTime: 0 },
+    });
+    expect(run.causeDays).toEqual({ queued: 3, blocked: 0, handoff: 0, active: 15, approval: 0, leadTime: 20 });
+    // no hand-offs: committed time is exactly the working time
+    expect(run.committed).toEqual(run.utilization);
     expect(run.handoffs).toBe(0);
     expect(run.reworkLoops).toBe(0);
     expect(run.escapedDefects).toBe(0);
+  });
+
+  it('reports peak load over the busiest twenty days, queued work included', () => {
+    expect(LOAD_WINDOW_DAYS).toBe(20);
+    // dev: holds work on days 0-9 (9 days) and B queues behind A for 3 days -> 12 item-days in 20 days
+    expect(run.peakLoad!['dev']).toBeCloseTo(0.6, 12);
+    // qa: 2 + 4 working days between day 13 and day 23
+    expect(run.peakLoad!['qa']).toBeCloseTo(0.3, 12);
+    expect(run.peakUtilization).toBeCloseTo(0.6, 12);
+  });
+
+  it('peak load exceeds 1 when more work is on hand than the person can hold', () => {
+    const s = exactScenario();
+    for (let i = 0; i < 6; i++) s.project.deliverables.push(deliverable(`C${i}`, 'p', { size: 2 }));
+    const busy = simulate(s);
+    // dev works 45 days without a break, with up to seven items waiting
+    expect(busy.utilization['dev']).toBeLessThanOrEqual(1);
+    expect(busy.peakLoad!['dev']).toBeGreaterThan(4);
+    expect(busy.peakUtilization).toBe(busy.peakLoad!['dev']);
+  });
+
+  it('peak load shows an early crunch that the whole-run average hides', () => {
+    const s = exactScenario();
+    s.processes[0]!.stages[1]!.leadTime = fixed(200);
+    const long = simulate(s);
+    expect(long.utilization['dev']).toBeLessThan(0.05);
+    expect(long.peakLoad!['dev']).toBeCloseTo(0.6, 12);
+  });
+
+  it('a run shorter than the window is measured over its own length', () => {
+    const s = scenarioOf({
+      processes: [oneStage()],
+      deliverables: [deliverable('a', 'p'), deliverable('b', 'p')],
+      people: [person('dev', 'dev', 'root', { variability: 0 })],
+    });
+    const short = simulate(s);
+    expect(short.finishDay).toBe(8);
+    // 8 days held + 4 days of b queued, over 8 days
+    expect(short.peakLoad!['dev']).toBeCloseTo(1.5, 12);
   });
 
   it('is the same for every seed', () => {
@@ -230,6 +276,41 @@ describe('rework', () => {
     }
     expect(looped).toBeGreaterThan(5);
     expect(looped).toBeLessThan(40);
+  });
+
+  it('pass counts entries: stages after the catching stage are on pass 1 when first reached', () => {
+    const s = scenarioOf({
+      processes: [
+        {
+          id: 'p',
+          name: 'P',
+          kind: 'digital',
+          stages: [
+            stage('spec', 'work', { skill: 'dev', effort: fixed(1), defectProb: 1 }),
+            stage('build', 'work', { skill: 'dev', effort: fixed(2) }),
+            stage('review', 'review', { skill: 'dev', effort: fixed(1), catchProb: 1, reworkTo: 'build' }),
+            stage('pack', 'work', { skill: 'dev', effort: fixed(4) }),
+            stage('ship', 'wait', { leadTime: fixed(1) }),
+          ],
+        },
+      ],
+      deliverables: [deliverable('a', 'p')],
+      people: [person('dev', 'dev', 'root', { variability: 0 })],
+    });
+    const run = simulate(s);
+    expect(run.reworkLoops).toBe(1);
+    expect(segsOf(run, 'a').map((x) => [x.stageId, x.pass, x.to - x.from])).toEqual([
+      ['spec', 1, 1],
+      ['build', 1, 2],
+      ['review', 1, 1],
+      ['build', 2, 1], // rework at half effort
+      ['review', 2, 0.5],
+      ['pack', 1, 4], // first visit: full effort, not rework
+      ['ship', 1, 1],
+    ]);
+    const pack = segsOf(run, 'a').find((x) => x.stageId === 'pack')!;
+    expect(snapshotAt(s, run, pack.from).items['a']!.rework).toBe(false);
+    expect(snapshotAt(s, run, 4.5).items['a']!.rework).toBe(true);
   });
 
   it('reworkEffortFactor overrides the default 0.5', () => {
@@ -438,9 +519,36 @@ describe('work in progress', () => {
     expect(run.segments.filter((x) => x.state === 'active')).toHaveLength(2);
   });
 
-  it('the multitask rate never drops below 10% of nominal', () => {
-    const run = simulate(two(2, 5));
-    expect(run.finishDay).toBeCloseTo(40, 9);
+  it("a person's total output never drops below 10% of nominal, however many items", () => {
+    // two items of 4 days share 10% of one person: 8 / 0.1
+    expect(simulate(two(2, 5)).finishDay).toBeCloseTo(80, 9);
+    expect(simulate(two(4, 5, [1, 1, 1, 1])).finishDay).toBeCloseTo(160, 9);
+  });
+
+  it('more items at once never finishes sooner, and never beats single-tasking', () => {
+    const many = (wipPerPerson: number, multitaskPenalty: number): Scenario =>
+      scenarioOf({
+        processes: [{ id: 'p', name: 'P', kind: 'digital', stages: [stage('do', 'work', { skill: 'dev', effort: fixed(1) })] }],
+        deliverables: Array.from({ length: 24 }, (_, i) => deliverable(`d${i}`, 'p')),
+        people: [person('dev', 'dev', 'root', { variability: 0 })],
+        rules: { wipPerPerson },
+        effects: { multitaskPenalty },
+      });
+    for (const penalty of [0, 0.15, 0.5]) {
+      let previous = 0;
+      // limits that divide 24, so every batch is full and the limit is what is compared
+      for (const k of [1, 2, 3, 4, 6, 8, 12, 24]) {
+        const finish = simulate(many(k, penalty)).finishDay;
+        expect(finish).toBeGreaterThanOrEqual(24 - 1e-9);
+        expect(finish).toBeGreaterThanOrEqual(previous - 1e-9);
+        previous = finish;
+      }
+    }
+    expect(simulate(many(24, 0)).finishDay).toBeCloseTo(24, 9);
+    // a limit that leaves a short last batch still never beats one item at a time
+    for (const k of [5, 7, 10]) expect(simulate(many(k, 0.15)).finishDay).toBeGreaterThanOrEqual(24 - 1e-9);
+    // the reported case: 10 at once used to finish sooner than 5 at once
+    expect(simulate(many(10, 0.15)).finishDay).toBeGreaterThan(simulate(many(5, 0.15)).finishDay);
   });
 
   it('stage.wipLimit holds excess items in the queue', () => {
@@ -548,8 +656,33 @@ describe('invariants over many seeds', () => {
           const u = run.utilization[p.id]!;
           expect(u).toBeGreaterThanOrEqual(0);
           expect(u).toBeLessThanOrEqual(1 + 1e-9);
+          expect(run.committed![p.id]!).toBeGreaterThanOrEqual(u - 1e-9);
+          expect(run.committed![p.id]!).toBeLessThanOrEqual(1 + 1e-9);
+          expect(run.peakLoad![p.id]!).toBeGreaterThanOrEqual(0);
         }
-        expect(run.peakUtilization).toBe(Math.max(...Object.values(run.utilization)));
+        for (const p of s.org.people) {
+          // time holding an item = union of the person's active segments and the hand-offs before them
+          const held: [number, number][] = [];
+          for (const d of s.project.deliverables) {
+            const segs = segsOf(run, d.id);
+            segs.forEach((seg, i) => {
+              if (seg.personId !== p.id) return;
+              const before = segs[i - 1];
+              held.push([before && before.state === 'handoff' ? before.from : seg.from, seg.to]);
+            });
+          }
+          held.sort((a, b) => a[0] - b[0]);
+          let total = 0;
+          let end = 0;
+          for (const [from, to] of held) {
+            if (to > end) {
+              total += to - Math.max(from, end);
+              end = to;
+            }
+          }
+          expect(run.committed![p.id]! * run.finishDay).toBeCloseTo(total, 6);
+        }
+        expect(run.peakUtilization).toBe(Math.max(...Object.values(run.peakLoad!)));
         expect(run.finishDay).toBe(Math.max(...Object.values(run.itemFinishDays)));
         expect(run.cost).toBeCloseTo(run.laborCost + run.materialCost, 6);
         // waits by stage equal the queued/blocked/handoff time in the segments
@@ -563,6 +696,15 @@ describe('invariants over many seeds', () => {
         for (const key of Object.keys(run.waitDaysByStage)) {
           expect(run.waitDaysByStage[key]).toBeCloseTo(waits[key] ?? 0, 6);
         }
+        // every item-day is in exactly one cause
+        const byCause = { queued: 0, blocked: 0, handoff: 0, active: 0, waiting: 0 };
+        for (const seg of run.segments) byCause[seg.state] += seg.to - seg.from;
+        const c = run.causeDays!;
+        expect(c.queued).toBeCloseTo(byCause.queued, 6);
+        expect(c.blocked).toBeCloseTo(byCause.blocked, 6);
+        expect(c.handoff).toBeCloseTo(byCause.handoff, 6);
+        expect(c.active).toBeCloseTo(byCause.active, 6);
+        expect(c.approval + c.leadTime).toBeCloseTo(byCause.waiting, 6);
         // the bring-up stage has wipLimit 1
         const bringup = run.segments.filter((x) => x.stageId === 'bringup' && (x.state === 'active' || x.state === 'handoff'));
         for (const a of bringup) {
@@ -590,7 +732,7 @@ describe('milestones', () => {
     expect(run.milestoneDays).toEqual({ 'a-fab': 13, 'both-fab': 19, mixed: 15, done: 23, empty: 0 });
   });
 
-  it('uses the FIRST completion of a stage, not a rework pass', () => {
+  it('a stage that cannot send the item back counts from its first completion, not a rework pass', () => {
     const r = scenarioOf({
       processes: [
         {
@@ -610,6 +752,42 @@ describe('milestones', () => {
     const out = simulate(r);
     expect(out.reworkLoops).toBe(50);
     expect(out.milestoneDays['built']).toBe(2);
+  });
+
+  it('a failed test does not reach the milestone; the first pass that succeeds does', () => {
+    // build puts one defect on the item; test catches it and sends it back to fix, which adds none
+    const r = scenarioOf({
+      processes: [
+        {
+          id: 'p',
+          name: 'P',
+          kind: 'digital',
+          stages: [
+            stage('build', 'work', { skill: 'dev', effort: fixed(2), defectProb: 1 }),
+            stage('fix', 'work', { skill: 'dev', effort: fixed(1), reworkEffortFactor: 1 }),
+            stage('test', 'test', { skill: 'dev', effort: fixed(1), catchProb: 1, reworkTo: 'fix', reworkEffortFactor: 1 }),
+          ],
+        },
+        { id: 'q', name: 'Q', kind: 'digital', stages: [stage('use', 'work', { skill: 'ops', effort: fixed(1) })] },
+      ],
+      deliverables: [
+        deliverable('a', 'p'),
+        deliverable('b', 'q', { dependsOn: [{ deliverableId: 'a', upstreamStageId: 'test' }] }),
+      ],
+      people: [person('dev', 'dev', 'root', { variability: 0 }), person('ops', 'ops', 'root', { variability: 0 })],
+      milestones: [
+        { id: 'tested', name: '', conditions: [{ deliverableId: 'a', stageId: 'test' }] },
+        { id: 'fixed', name: '', conditions: [{ deliverableId: 'a', stageId: 'fix' }] },
+      ],
+    });
+    const out = simulate(r);
+    expect(out.reworkLoops).toBe(1);
+    // test first completes (and fails) on day 4, passes on day 6
+    expect(out.milestoneDays['tested']).toBe(6);
+    expect(out.milestoneDays['fixed']).toBe(3);
+    expect(out.finishDay).toBe(6);
+    // the dependency is released by the first completion, as documented
+    expect(segsOf(out, 'b').find((x) => x.state === 'active')!.from).toBe(4);
   });
 
   it('snapshot lists milestones reached at or before t', () => {

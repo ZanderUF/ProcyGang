@@ -18,12 +18,17 @@ export function metricValue(summary: RunSummary, key: MetricKey): number {
   }
 }
 
-/** 100 at or under target, 0 at or over worst, linear between. worst <= target is a step at target. */
+/**
+ * 100 at or under target, 0 at or over worst, linear between. A worst that is
+ * not a finite number above the target makes it a step at the target. A
+ * target that is not finite scores 0. Never NaN.
+ */
 export function objectiveScore(objective: Objective, value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  if (value <= objective.target) return 100;
-  if (objective.worst <= objective.target || value >= objective.worst) return 0;
-  return (100 * (objective.worst - value)) / (objective.worst - objective.target);
+  const { target, worst } = objective;
+  if (!Number.isFinite(value) || !Number.isFinite(target)) return 0;
+  if (value <= target) return 100;
+  if (!Number.isFinite(worst) || worst <= target || value >= worst) return 0;
+  return (100 * (worst - value)) / (worst - target);
 }
 
 export function scoreValues(scorecard: Scorecard, valueOf: (key: MetricKey) => number): ScoreResult {

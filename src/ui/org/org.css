@@ -57,7 +57,10 @@
 }
 .saved-btn:hover { background: var(--ground); }
 .saved-btn[aria-current='true'] { font-weight: 600; }
-.saved-btn .mono { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.saved-btn .mono { font-size: 12px; font-weight: 400; color: var(--ink); white-space: nowrap; }
+.saved-btn .saved-name { min-width: 0; overflow-wrap: anywhere; }
+.saved-btn .saved-name small { display: block; font: 400 11px/14px var(--font-mono); color: var(--muted); }
+.saved-btn .saved-none { color: var(--muted); }
 
 /* Centre */
 .org-centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -82,6 +85,7 @@
   color: var(--ink);
   width: 100%;
 }
+.gbox-name, .gbox small { max-width: 100%; overflow-wrap: anywhere; }
 .gbox small { font-family: var(--font-mono); font-size: 11px; line-height: 15px; font-weight: 400; color: var(--muted); }
 .gbox:hover { border-color: var(--line); }
 .gbox-root { border: 2px solid var(--ink); }
@@ -107,6 +111,10 @@
   cursor: grab;
 }
 .pill:hover { border-color: var(--line); }
+/* The allocation wraps under the name when both do not fit; a name longer than the pill is cut with an ellipsis (the full name is in the tooltip). */
+.pill-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: 4px; max-width: 100%; min-width: 0; }
+.pill-name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill b { flex: 0 0 auto; }
 .pill b { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
 .pill small { font-family: var(--font-mono); font-size: 10px; line-height: 12px; color: var(--muted); }
 .pill-two { border: 2px dashed var(--ink); padding: 3px; }
@@ -166,7 +174,9 @@
   min-height: 132px;
 }
 .mx-rowhead { align-self: center; }
-.mx-cell { display: flex; flex-direction: column; gap: 8px; min-height: 96px; border-radius: 12px; }
+.mx-cell { display: flex; flex-direction: column; gap: 8px; min-height: 96px; min-width: 0; border-radius: 12px; }
+/* While dragging, every cell is outlined as a target; outlines take no space, so nothing moves. */
+.mx-cell-target { outline: 1px dashed var(--select); outline-offset: 4px; }
 .mx-cell.drop-over { outline: 2px dashed var(--select); outline-offset: 4px; background: transparent; }
 .mx-nodrop { font-size: 12px; color: var(--muted); }
 
@@ -235,6 +245,14 @@
 .stat b { font-size: 26px; line-height: 32px; font-weight: 600; color: var(--ink); }
 .stat b.stat-warm { color: var(--hw); }
 .stat span { font-size: 13px; line-height: 18px; color: var(--muted); }
+.stat span small { display: block; font-size: 12px; line-height: 16px; }
+
+/* Narrow windows: tighter matrix columns so the usual five functions fit without scrolling sideways. */
+@media (max-width: 1360px) {
+  .matrix { --mx-head: 96px; --mx-col: 100px; column-gap: 8px; }
+  .org-chart { padding-left: 20px; padding-right: 20px; }
+  .pill { font-size: 12px; }
+}
 
 /* Right panel */
 .org-side {
@@ -249,8 +267,28 @@
   overflow-y: auto;
 }
 .side-block { display: flex; flex-direction: column; gap: 10px; }
-.side-name { font-size: 20px; line-height: 26px; font-weight: 600; }
-.side-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.side-name { font-size: 20px; line-height: 26px; font-weight: 600; overflow-wrap: anywhere; }
+.side-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px; }
+.side-grid .field-wide { grid-column: 1 / -1; }
+.side-actions .btn { max-width: 100%; min-width: 0; }
+.side-actions .btn > span { overflow: hidden; text-overflow: ellipsis; }
+.side-row > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.side-details > summary {
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  list-style: none;
+}
+.side-details > summary::-webkit-details-marker { display: none; }
+.side-details > summary::before { content: '▸'; color: var(--muted); }
+.side-details[open] > summary::before { content: '▾'; }
+.side-details[open] > summary { margin-bottom: 8px; }
+.side-details-body { display: flex; flex-direction: column; gap: 10px; }
 .side-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 20px; }
 .side-row > span:first-child { color: var(--muted); flex: 0 0 auto; }
 .side-row > span:last-child { text-align: right; }

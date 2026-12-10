@@ -2,8 +2,7 @@ import { memo, useMemo, useRef } from 'react';
 import type { MouseEvent } from 'react';
 import type { Deliverable, RunResult, Scenario, Segment } from '../../engine';
 import { staggerLabels, useWidth } from './hooks';
-import { DAYS_PER_WEEK, formatDays, reworkEvents, segmentsByItem, stateLabel, usedProcesses, weekOf } from './runData';
-import { runMarkers } from './Scrubber';
+import { DAYS_PER_WEEK, formatDays, planFor, reworkEvents, runMarkers, segmentsByItem, stateLabel, usedProcesses, weekOf } from './runData';
 
 interface TimelineProps {
   scenario: Scenario;
@@ -37,6 +36,7 @@ const Rows = memo(function Rows({ scenario, run, tEnd, selectedId, onSelect, onS
   const items = useMemo(() => orderedItems(scenario), [scenario]);
   const byItem = segmentsByItem(run);
   const rework = reworkEvents(scenario, run);
+  const plans = planFor(scenario);
   const people = new Map(scenario.org.people.map((p) => [p.id, p.name]));
   const pct = (day: number) => `${(day / tEnd) * 100}%`;
 
@@ -49,19 +49,37 @@ const Rows = memo(function Rows({ scenario, run, tEnd, selectedId, onSelect, onS
         const finish = run.itemFinishDays[item.id];
         const selected = item.id === selectedId;
         const kind = item.kind === 'hardware' ? 'hw' : 'sw';
+        const plan = plans.get(item.id);
+        const planText = plan
+          ? `planned day ${formatDays(plan.start)} to ${formatDays(plan.finish)} (week ${weekOf(plan.start)} to ${weekOf(Math.max(plan.start, plan.finish - 1e-6))})`
+          : '';
+        const actualText = finish !== undefined ? `finished day ${formatDays(finish)} (week ${weekOf(finish)})` : 'not finished';
+        const slip = plan && finish !== undefined ? finish - plan.finish : undefined;
         return (
           <div key={item.id} className={`rv-tl-row${selected ? ' rv-tl-row-selected' : ''}`} role="row">
             <button
               type="button"
               className="rv-tl-name"
               aria-pressed={selected}
-              title={`${item.name}${finish !== undefined ? `: finished day ${formatDays(finish)} (week ${weekOf(finish)})` : ''}`}
+              title={`${item.name}: ${actualText}${planText ? `; ${planText}` : ''}. Select it to list its stages below`}
               onClick={() => onSelect(selected ? null : item.id)}
             >
               <span aria-hidden="true" className={`rv-tok rv-token-${kind} rv-token-active`} />
               <span className="rv-tl-name-text">{item.name}</span>
+              <span className="sr-only">
+                : {actualText}
+                {planText ? `; ${planText}` : ''}
+                {slip !== undefined ? `; ${slip > 0.05 ? `${formatDays(slip)} days later than planned` : 'on plan or earlier'}` : ''}
+              </span>
             </button>
             <div className="rv-tl-track" onClick={onSeekClick}>
+              {plan && plan.finish > plan.start ? (
+                <span
+                  className="rv-plan"
+                  style={{ left: pct(Math.min(plan.start, tEnd)), width: pct(Math.max(0, Math.min(plan.finish, tEnd) - Math.min(plan.start, tEnd))) }}
+                  title={`Plan for ${item.name}: ${planText}. Mean durations, no rework, no waiting for people.`}
+                />
+              ) : null}
               {segs.map((seg: Segment, i) => {
                 const stage = stages.get(seg.stageId);
                 const prev = segs[i - 1];
@@ -98,9 +116,9 @@ const Rows = memo(function Rows({ scenario, run, tEnd, selectedId, onSelect, onS
 export function Timeline({ scenario, run, t, tEnd, selectedId, onSelect, onSeek }: TimelineProps) {
   const axisRef = useRef<HTMLDivElement | null>(null);
   const width = useWidth(axisRef);
-  const markers = useMemo(() => runMarkers(scenario, run), [scenario, run]);
+  const markers = useMemo(() => runMarkers(scenario, run, tEnd), [scenario, run, tEnd]);
   const placed = useMemo(
-    () => staggerLabels(markers, width, (m) => (m.day / tEnd) * width, (m) => m.text, 4, 'below'),
+    () => staggerLabels(markers, width, (m) => (m.at / tEnd) * width, (m) => m.text, 4, 'below'),
     [markers, width, tEnd],
   );
   const labelRows = placed.reduce((n, p) => Math.max(n, p.row + 1), 1);
@@ -124,7 +142,8 @@ export function Timeline({ scenario, run, t, tEnd, selectedId, onSelect, onSeek 
 
   return (
     <section className="rv-tl" aria-label="Timeline of this run">
-      <p className="rv-tl-hint">One row per deliverable. Click the chart to move the playhead; hover a bar for the stage.</p>
+      <p className="rv-tl-hint">One row per deliverable: the thin outline is the plan (mean durations, no rework, no queueing), the bars are this run. Click
+        the chart to move the playhead; select a deliverable to list its stages below.</p>
       <div className="rv-tl-grid" role="table" aria-label="Deliverables over time">
         <div className="rv-tl-row rv-tl-headrow" style={{ height: headH }}>
           <span className="rv-tl-name rv-tl-name-head">Deliverable</span>
@@ -152,7 +171,7 @@ export function Timeline({ scenario, run, t, tEnd, selectedId, onSelect, onSeek 
             <span key={w} className="rv-tl-gridline" style={{ left: pct(w * DAYS_PER_WEEK), top: headH }} />
           ))}
           {placed.map(({ item, row }) => (
-            <span key={item.key} className={`rv-tl-line rv-mark-${item.tone}`} style={{ left: pct(item.day), top: 18 + row * 14 }} />
+            <span key={item.key} className={`rv-tl-line rv-mark-${item.tone}`} style={{ left: pct(item.at), top: 18 + row * 14 }} />
           ))}
           <span className="rv-tl-playhead" style={{ left: pct(t) }} />
         </div>

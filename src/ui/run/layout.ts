@@ -1,7 +1,9 @@
 /**
- * Geometry of the flow map, computed from scenario data. Everything is in
- * pixels inside the map's own coordinate space; the map scrolls if it is
- * larger than its viewport.
+ * Geometry of the flow map, computed from scenario data and the width of the
+ * pane it is shown in. Everything is in pixels inside the map's own
+ * coordinate space. Station columns stretch and shrink with the pane (see
+ * columnMetrics); the map only scrolls sideways when a process has more
+ * stages than fit at the narrowest column width.
  *
  * All lanes share one column grid, so the gaps between station columns are
  * clear vertical channels through every lane, and the gaps between lanes are
@@ -11,23 +13,58 @@
 import type { ProcessFlow, Scenario, Stage } from '../../engine';
 import { stageKey, usedProcesses } from './runData';
 
-export const ST_W = 136;
+/** Station height. Narrow stations are taller, so a long stage name can wrap to two lines. */
 export const ST_H = 54;
-export const COL_GAP = 28;
-export const PITCH = ST_W + COL_GAP;
+export const ST_H_NARROW = 62;
+const NARROW_W = 124;
 export const SIDE_TRAY_W = 56;
 export const LANE_PAD_X = 20;
-export const CORRIDOR = 24;
+export const CORRIDOR = 20;
 export const TOKEN = 14;
-export const TOKEN_PITCH = 20;
+/** Distance between token centres: 24 px, so every token has a 24 px target of its own. */
+export const TOKEN_PITCH = 24;
+/** Width the map is laid out for before its pane has been measured. */
+export const DEFAULT_PANE_W = 1008;
+const MIN_PITCH = 126;
+const MAX_PITCH = 232;
 const HEADER_H = 16;
 const LANE_PAD_TOP = 6;
-const LANE_PAD_BOTTOM = 8;
+const LANE_PAD_BOTTOM = 6;
 const ARC_LEVEL_H = 18;
-const TRAY_GAP = 6;
-const CHIP_H = 22;
-const CHIP_GAP = 6;
+/** Height of the chip that straddles a station's bottom edge (bottleneck, blocked on). */
+export const CHIP_H = 14;
+const CHIP_OVERLAP = 3;
+/** Station bottom to token tray: room for the part of a chip that hangs below the station. */
+const TRAY_GAP = CHIP_H - CHIP_OVERLAP + 2;
 const SIDE_CAPTION_H = 18;
+
+export interface ColumnMetrics {
+  /** Width of a station card. */
+  stationW: number;
+  /** Gap between station columns: the channel dependency lines run in. */
+  colGap: number;
+  /** stationW + colGap. */
+  pitch: number;
+  /** Width of the whole map. */
+  width: number;
+  /** Height of a station card. */
+  stationH: number;
+}
+
+/**
+ * Column sizes for a map with `maxCols` station columns in a pane
+ * `paneWidth` pixels wide. The map fills the pane between a pitch of 126 px
+ * (below that it scrolls) and 232 px (above that it is centred).
+ */
+export function columnMetrics(maxCols: number, paneWidth: number): ColumnMetrics {
+  const cols = Math.max(1, maxCols);
+  const pane = Number.isFinite(paneWidth) && paneWidth > 0 ? paneWidth : DEFAULT_PANE_W;
+  const fixed = 2 * (LANE_PAD_X + SIDE_TRAY_W);
+  const pitch = Math.floor(Math.min(MAX_PITCH, Math.max(MIN_PITCH, (pane - fixed - 36) / cols)));
+  const colGap = Math.min(36, Math.max(22, Math.round(pitch * 0.17)));
+  const stationW = pitch - colGap;
+  return { stationW, colGap, pitch, width: fixed + colGap + cols * pitch, stationH: stationW < NARROW_W ? ST_H_NARROW : ST_H };
+}
 
 export interface StationBox {
   /** `${processId}/${stageId}` */
@@ -60,13 +97,15 @@ export interface LaneLayout {
   trayY: number;
   trayRows: number;
   trayPerRow: number;
-  /** y of the bottleneck chip, when this lane holds the bottleneck stage. */
-  chipY: number | null;
+  /** y of the chips (bottleneck, blocked on) that straddle the bottom edge of this lane's stations. */
+  chipY: number;
   notStarted: TrayBox;
   done: TrayBox;
   stations: StationBox[];
   /** Milestones shown in this lane's header. */
   milestoneIds: string[];
+  /** Estimated room for milestone flags in the header, right of the lane title. */
+  flagRoom: number;
   itemCount: number;
 }
 
@@ -92,7 +131,13 @@ export interface ReworkArc {
 export interface DepLine {
   key: string;
   d: string;
-  /** Short text drawn on the map, or null when there is no room for it. */
+  /**
+   * The last few pixels of the line, into the blocked station. Drawn alone
+   * while the line is not highlighted, so the map shows where a dependency
+   * comes in without every route crossing it.
+   */
+  stub: string;
+  /** Short text drawn on the map: "needs" and the upstream item names. Empty for a direct link. */
   label: string;
   labelX: number;
   /** Vertical centre of the label. */
@@ -111,6 +156,9 @@ export interface DepLine {
 export interface MapLayout {
   width: number;
   height: number;
+  stationW: number;
+  stationH: number;
+  colGap: number;
   lanes: LaneLayout[];
   arrows: FlowArrow[];
   arcs: ReworkArc[];
@@ -167,12 +215,49 @@ function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-export function computeLayout(scenario: Scenario, bottleneck: string | null): MapLayout {
+/** Upstream item names for a dependency label, cut to about `maxChars` with "+n" for the rest. */
+export function needsLabel(names: readonly string[], maxChars = 30): string {
+  const first = names[0];
+  if (first === undefined) return '';
+  let text = `needs ${first}`;
+  let shown = 1;
+  for (let i = 1; i < names.length; i++) {
+    const next = `${text}, ${names[i] ?? ''}`;
+    if (next.length > maxChars) break;
+    text = next;
+    shown++;
+  }
+  return shown < names.length ? `${text} +${names.length - shown}` : text;
+}
+
+/** Estimated width of a milestone flag in a lane header: icon, padding and 11 px text. */
+export function flagWidth(text: string): number {
+  return 36 + text.length * 6.1;
+}
+
+/**
+ * How many of the flags fit in `room` pixels, in order. When not all fit,
+ * room is kept for a "+n" chip that stands for the rest.
+ */
+export function fitFlags(widths: readonly number[], room: number, gap = 6, moreW = 40): number {
+  const total = widths.reduce((a, b) => a + b, 0) + gap * Math.max(0, widths.length - 1);
+  if (total <= room) return widths.length;
+  let used = moreW;
+  let shown = 0;
+  for (const w of widths) {
+    if (used + gap + w > room) break;
+    used += gap + w;
+    shown++;
+  }
+  return shown;
+}
+
+export function computeLayout(scenario: Scenario, paneWidth: number = DEFAULT_PANE_W): MapLayout {
   const processes = usedProcesses(scenario);
   const maxCols = Math.max(1, ...processes.map((p) => p.stages.length));
+  const { stationW: ST_W, colGap: COL_GAP, pitch: PITCH, width, stationH: ST_H } = columnMetrics(maxCols, paneWidth);
   const col0X = LANE_PAD_X + SIDE_TRAY_W + COL_GAP;
   const doneX = col0X + maxCols * PITCH;
-  const width = doneX + SIDE_TRAY_W + LANE_PAD_X;
 
   const itemCounts = new Map<string, number>();
   for (const d of scenario.project.deliverables) {
@@ -223,10 +308,8 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
     const headerY = y + LANE_PAD_TOP;
     const stationY = headerY + HEADER_H + arcH;
     const trayY = stationY + ST_H + TRAY_GAP;
-    const hasBottleneck = process.stages.some((s) => stageKey(process.id, s.id) === bottleneck);
-    const chipY = hasBottleneck ? trayY + trayH + CHIP_GAP : null;
-    const contentBottom = chipY !== null ? chipY + CHIP_H : trayY + trayH;
-    const h = contentBottom + LANE_PAD_BOTTOM - y;
+    const chipY = stationY + ST_H - CHIP_OVERLAP;
+    const h = trayY + trayH + LANE_PAD_BOTTOM - y;
 
     const sideTop = stationY + SIDE_CAPTION_H;
     const sideRows = Math.max(1, Math.floor((y + h - LANE_PAD_BOTTOM - sideTop + (TOKEN_PITCH - TOKEN)) / TOKEN_PITCH));
@@ -252,6 +335,8 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
       done: { x: doneX, y: sideTop, w: SIDE_TRAY_W, perRow: sidePerRow, rows: sideRows },
       stations,
       milestoneIds: milestonesByLane.get(index) ?? [],
+      // Lane title: "HARDWARE · name" at 11 px, the kind in spaced capitals.
+      flagRoom: Math.max(0, width - 2 * LANE_PAD_X - (process.kind.length * 8.2 + (process.name.length + 3) * 6.1) - 16),
       itemCount,
     });
 
@@ -435,8 +520,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
 
     const upNames = [...g.upstreamIds].map((id) => deliverables.get(id)?.name ?? id);
     const downNames = [...g.downstreamIds].map((id) => deliverables.get(id)?.name ?? id);
-    const firstUp = upNames[0] ?? '';
-    const label = upNames.length === 1 ? `needs ${firstUp}` : `needs ${upNames.length} items`;
+    const label = needsLabel(upNames);
     const title =
       `${downNames.join(', ')}: ${g.down.stage.name} cannot start until ${upNames.join(', ')} ` +
       (g.upstreamFinished
@@ -448,6 +532,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
       deps.push({
         key: g.key,
         d: `M ${x1 + 2} ${y1} H ${x2 - 7}`,
+        stub: `M ${x1 + 2} ${y1} H ${x2 - 7}`,
         label: '',
         labelX: 0,
         labelY: 0,
@@ -496,6 +581,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
     deps.push({
       key: g.key,
       d,
+      stub: `M ${x2 - 15} ${y2} H ${x2 - 7}`,
       label,
       labelX: chosen.x,
       labelY: corridorY,
@@ -508,7 +594,7 @@ export function computeLayout(scenario: Scenario, bottleneck: string | null): Ma
     });
   }
 
-  return { width, height, lanes, arrows, arcs, deps };
+  return { width, height, stationW: ST_W, stationH: ST_H, colGap: COL_GAP, lanes, arrows, arcs, deps };
 }
 
 /** Top-left corner of slot `index` in a tray whose rows are centred. */

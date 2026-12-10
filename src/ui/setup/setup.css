@@ -33,6 +33,8 @@
 .setup-tab[aria-selected='true'] .tab-flag { color: #fff; }
 
 .setup-main { flex: 1; min-width: 0; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+/* Children keep their height; the panel scrolls, not each table. */
+.setup-main > * { flex-shrink: 0; }
 .setup-main > h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; }
 .setup-lead { margin: -8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); max-width: 720px; }
 
@@ -67,8 +69,13 @@
 }
 .table td { padding: 6px; vertical-align: top; border-bottom: 1px solid var(--border-soft); }
 .table tr:last-child td { border-bottom: 0; }
+.table tbody th { padding: 6px; vertical-align: top; white-space: normal; border-bottom: 1px solid var(--border-soft); }
+.table tbody tr:last-child th { border-bottom: 0; }
 .table th:first-child, .table td:first-child { padding-left: 16px; }
 .table th:last-child, .table td:last-child { padding-right: 16px; }
+/* The actions stay in view when a narrow window makes the table scroll sideways. */
+.table .col-actions { position: sticky; right: 0; width: 1%; background: var(--panel); box-shadow: -1px 0 0 var(--border-soft); }
+.table .col-flex { min-width: 120px; }
 .table .sub td { background: var(--ground); padding-top: 12px; padding-bottom: 12px; }
 .dep-list { display: flex; flex-direction: column; gap: 8px; }
 .dep-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
@@ -144,3 +151,89 @@
 
 .io-msg { font-size: 13px; line-height: 18px; }
 .io-ok { color: var(--ink); font-weight: 500; }
+
+/* Process drawing: stations left to right, rework loops arching back. */
+.pd-card { gap: 8px; }
+.pd-scroll { overflow-x: auto; padding: 4px 4px 8px; }
+.pd { position: relative; color: var(--sw); }
+.pd-hw { color: var(--hw); }
+.pd-arcs { display: block; }
+.pd-arc { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 5 4; opacity: 0.75; }
+.pd-arc-active { stroke-width: 2.5; opacity: 1; }
+.pd-row { display: flex; align-items: flex-start; position: relative; }
+/* One line through all stations, from the first + to the last. */
+.pd-row::before { content: ''; position: absolute; left: 20px; right: 20px; top: 21px; height: 2px; background: var(--line); }
+.pd-cell { display: flex; align-items: flex-start; }
+.pd-gap { position: relative; height: 44px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.pd-gap-over::before { content: ''; position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: var(--select); }
+.pd-insert {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font: 500 15px/1 var(--font-sans);
+}
+.pd-insert:hover { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pd-gap-over .pd-insert { border: 2px solid var(--select); }
+.pd-station {
+  flex: 0 0 auto;
+  min-height: 96px;
+  padding: 0 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+  font: 500 13px/16px var(--font-sans);
+  cursor: grab;
+  position: relative;
+}
+/* Arrowhead into the station. */
+.pd-station::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 31px);
+  top: 17px;
+  border-left: 8px solid var(--line);
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+}
+.pd-station:hover .pd-name { text-decoration: underline; }
+.pd-selected { outline: 2px solid var(--select); outline-offset: 2px; }
+.pd-selected .pd-name { font-weight: 600; }
+.pd-shape {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--sw);
+  color: #fff;
+  font: 500 14px var(--font-mono);
+  position: relative;
+}
+.pd-hw .pd-shape { border-radius: 8px; background: var(--hw); }
+/* Stages nobody works on (gate, wait) are outlined instead of filled. */
+.pd-shape-gate, .pd-shape-wait { background: var(--panel); color: var(--sw-text); border: 2px solid var(--sw); }
+.pd-hw .pd-shape-gate, .pd-hw .pd-shape-wait { background: var(--panel); color: var(--hw-text); border: 2px solid var(--hw); }
+.pd-name { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+.pd-detail { max-width: 100%; font: 400 11px/14px var(--font-mono); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.pd-flag { color: var(--alert); font-weight: 600; }
+.pd-invalid .pd-shape { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--alert); }
+.pd-pickable { cursor: pointer; outline: 2px dashed var(--select); outline-offset: 1px; }
+.pd-dimmed { opacity: 0.4; cursor: default; }
+.pd-dragging { opacity: 0.45; }
+
+/* Rules: per-stage table */
+.rules-proc td { background: var(--ground); font-weight: 600; font-size: 12px; }
+.rules-proc small { font: 400 11px/14px var(--font-mono); color: var(--muted); }
+.cell-text { padding-top: 7px; display: block; }

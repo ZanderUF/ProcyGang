@@ -1,8 +1,21 @@
 /**
  * The starter scenario: a small sensor module with two boards, an enclosure,
- * a test fixture, firmware and documents, built by ten people.
+ * a test fixture, firmware and documents, built by eight people over about
+ * 35 weeks.
  *
- * Every number here is a hand-entered default (FR-P0: source = "template").
+ * Shape of the workload (measured, 1,000 runs per organization preset):
+ *  - The two firmware engineers are the busiest function, working about
+ *    three quarters of the run; work queues for them at Firmware and Code
+ *    review.
+ *  - The single systems engineer is the early bottleneck: every deliverable
+ *    starts with requirements or a document, so work queues at Requirements
+ *    and document Review in the first weeks.
+ *  - Hardware people are busy in bursts around the boards and the enclosure;
+ *    one electrical and one mechanical engineer give this project half their
+ *    time (allocation 0.5).
+ *
+ * Every number here is a hand-entered default, recorded in `sources` as
+ * "template" (FR-P0).
  */
 import type {
   Deliverable,
@@ -33,8 +46,8 @@ const processes: ProcessFlow[] = [
         name: 'Schematic & layout',
         kind: 'work',
         skill: 'electrical',
-        effort: { kind: 'triangular', min: 6, mode: 10, max: 18 },
-        defectProb: 0.35,
+        effort: { kind: 'triangular', min: 10, mode: 16, max: 26 },
+        defectProb: 0.3,
         reworkEffortFactor: 0.4,
       },
       {
@@ -56,7 +69,7 @@ const processes: ProcessFlow[] = [
         name: 'Bring-up test',
         kind: 'test',
         skill: 'test',
-        effort: { kind: 'triangular', min: 2, mode: 4, max: 7 },
+        effort: { kind: 'triangular', min: 4, mode: 6, max: 10 },
         catchProb: 0.8,
         reworkTo: 'hw-schematic',
       },
@@ -80,7 +93,7 @@ const processes: ProcessFlow[] = [
         name: 'Mechanical design',
         kind: 'work',
         skill: 'mechanical',
-        effort: { kind: 'triangular', min: 4, mode: 7, max: 12 },
+        effort: { kind: 'triangular', min: 10, mode: 15, max: 24 },
         defectProb: 0.25,
         reworkEffortFactor: 0.4,
       },
@@ -103,7 +116,7 @@ const processes: ProcessFlow[] = [
         name: 'Fit check',
         kind: 'test',
         skill: 'mechanical',
-        effort: { kind: 'triangular', min: 1, mode: 2, max: 3 },
+        effort: { kind: 'triangular', min: 2, mode: 3, max: 5 },
         catchProb: 0.8,
         reworkTo: 'me-design',
       },
@@ -119,7 +132,7 @@ const processes: ProcessFlow[] = [
         name: 'Firmware spec',
         kind: 'work',
         skill: 'firmware',
-        effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
+        effort: { kind: 'triangular', min: 2, mode: 3, max: 6 },
         defectProb: 0.1,
       },
       {
@@ -127,7 +140,7 @@ const processes: ProcessFlow[] = [
         name: 'Firmware',
         kind: 'work',
         skill: 'firmware',
-        effort: { kind: 'triangular', min: 6, mode: 10, max: 20 },
+        effort: { kind: 'triangular', min: 36, mode: 52, max: 80 },
         defectProb: 0.3,
         reworkEffortFactor: 0.3,
       },
@@ -136,7 +149,7 @@ const processes: ProcessFlow[] = [
         name: 'Code review',
         kind: 'review',
         skill: 'firmware',
-        effort: { kind: 'triangular', min: 0.5, mode: 1, max: 2 },
+        effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
         catchProb: 0.6,
         reworkTo: 'fw-code',
       },
@@ -145,7 +158,7 @@ const processes: ProcessFlow[] = [
         name: 'Integration test',
         kind: 'test',
         skill: 'test',
-        effort: { kind: 'triangular', min: 2, mode: 3, max: 6 },
+        effort: { kind: 'triangular', min: 2, mode: 4, max: 7 },
         catchProb: 0.75,
         reworkTo: 'fw-code',
       },
@@ -229,7 +242,7 @@ const deliverables: Deliverable[] = [
     kind: 'hardware',
     type: 'mechanical part',
     processId: 'hw-mech',
-    size: 1,
+    size: 1.5,
     dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'me-design' }],
   },
   {
@@ -247,7 +260,7 @@ const deliverables: Deliverable[] = [
     kind: 'digital',
     type: 'firmware',
     processId: 'fw',
-    size: 1,
+    size: 1.4,
     dependsOn: [
       { deliverableId: 'if-spec', blockedStageId: 'fw-code' },
       { deliverableId: 'main-board', upstreamStageId: 'hw-fab', blockedStageId: 'fw-integration' },
@@ -259,7 +272,7 @@ const deliverables: Deliverable[] = [
     kind: 'digital',
     type: 'firmware',
     processId: 'fw',
-    size: 1.4,
+    size: 1.5,
     dependsOn: [
       { deliverableId: 'main-board', upstreamStageId: 'hw-fab', blockedStageId: 'fw-integration' },
       { deliverableId: 'fw-drivers', upstreamStageId: 'fw-review', blockedStageId: 'fw-integration' },
@@ -271,7 +284,7 @@ const deliverables: Deliverable[] = [
     kind: 'digital',
     type: 'code',
     processId: 'fw',
-    size: 0.6,
+    size: 1.0,
     dependsOn: [{ deliverableId: 'test-fixture', blockedStageId: 'fw-integration' }],
   },
   {
@@ -328,6 +341,7 @@ function person(
   variability: number,
   errorFactor: number,
   costPerDay: number,
+  allocation: number,
 ): Person {
   return {
     id,
@@ -337,7 +351,7 @@ function person(
     variability,
     errorFactor,
     costPerDay,
-    allocation: 1,
+    allocation,
     groupId: ROOT_GROUP_ID,
     secondLeadGroupId: null,
     shared: false,
@@ -345,23 +359,28 @@ function person(
 }
 
 const people: Person[] = [
-  person('p-electrical-1', 'Electrical 1', 'electrical', 1.2, 0.2, 0.8, 900),
-  person('p-electrical-2', 'Electrical 2', 'electrical', 1.0, 0.25, 1.0, 800),
-  person('p-electrical-3', 'Electrical 3', 'electrical', 0.8, 0.35, 1.3, 650),
-  person('p-mechanical-1', 'Mechanical 1', 'mechanical', 1.1, 0.2, 0.9, 850),
-  person('p-mechanical-2', 'Mechanical 2', 'mechanical', 0.9, 0.3, 1.1, 700),
-  person('p-firmware-1', 'Firmware 1', 'firmware', 1.2, 0.2, 0.8, 900),
-  person('p-firmware-2', 'Firmware 2', 'firmware', 1.0, 0.25, 1.0, 800),
-  person('p-firmware-3', 'Firmware 3', 'firmware', 0.85, 0.35, 1.25, 650),
-  person('p-test-1', 'Test 1', 'test', 1.0, 0.25, 1.0, 750),
-  person('p-systems-1', 'Systems 1', 'systems', 1.1, 0.2, 0.9, 950),
+  person('p-electrical-1', 'Electrical 1', 'electrical', 1.2, 0.2, 0.8, 900, 1),
+  person('p-electrical-2', 'Electrical 2', 'electrical', 0.9, 0.3, 1.2, 700, 0.5),
+  person('p-mechanical-1', 'Mechanical 1', 'mechanical', 1.1, 0.2, 0.9, 850, 1),
+  person('p-mechanical-2', 'Mechanical 2', 'mechanical', 0.9, 0.3, 1.1, 700, 0.5),
+  person('p-firmware-1', 'Firmware 1', 'firmware', 1.2, 0.2, 0.8, 900, 1),
+  person('p-firmware-2', 'Firmware 2', 'firmware', 0.95, 0.3, 1.15, 750, 1),
+  person('p-test-1', 'Test 1', 'test', 1.0, 0.25, 1.0, 750, 1),
+  person('p-systems-1', 'Systems 1', 'systems', 1.1, 0.2, 0.9, 950, 1),
 ];
 
 /**
- * Targets and worst values are estimated by hand from mean efforts and lead
- * times (the engine was not available when this was written); they are meant
- * to put this scenario mid-range and should be tuned against real batches.
+ * Tuned against batches of 1,000 runs of each organization preset (seeds
+ * 1-1000) so that the sample is neither trivially easy nor hopeless:
+ *  - Targets sit where the default matrix organization reaches them in
+ *    roughly a quarter to a third of runs; a product team reaches them in most.
+ *  - Worst values sit a little beyond the matrix organization's P90.
+ *  - Scores come out near 80 (product), 60-65 (hybrid, functional) and 40
+ *    (matrix). `model.test.ts` pins these bands loosely.
+ * The finish target is the project's target day, so the two never disagree.
  */
+const TARGET_DAY = 175;
+
 const scorecard: Scorecard = {
   percentile: 80,
   objectives: [
@@ -369,26 +388,28 @@ const scorecard: Scorecard = {
       id: 'obj-prototype',
       label: 'Time to first prototype',
       metric: 'milestone:first-prototype',
-      target: 50,
-      worst: 100,
+      target: 100,
+      worst: 160,
       weight: 3,
     },
-    { id: 'obj-finish', label: 'Finish date', metric: 'finishDay', target: 80, worst: 140, weight: 2 },
-    { id: 'obj-cost', label: 'Cost', metric: 'cost', target: 120000, worst: 240000, weight: 2 },
+    { id: 'obj-finish', label: 'Finish date', metric: 'finishDay', target: TARGET_DAY, worst: 250, weight: 2 },
+    { id: 'obj-cost', label: 'Cost', metric: 'cost', target: 950000, worst: 1400000, weight: 2 },
     {
       id: 'obj-quality',
       label: 'Quality (escaped defects)',
       metric: 'escapedDefects',
       target: 0,
-      worst: 6,
+      worst: 4,
       weight: 2,
     },
     {
+      // 1 = someone fully busy for four weeks with nothing waiting for them;
+      // the single systems engineer starts with several items in line.
       id: 'obj-load',
-      label: 'Team load (peak utilization)',
+      label: 'Team load (peak four-week load)',
       metric: 'peakUtilization',
-      target: 0.7,
-      worst: 1,
+      target: 2,
+      worst: 7,
       weight: 1,
     },
   ],
@@ -404,8 +425,8 @@ export function sampleScenario(): Scenario {
     seed: 1,
     project: {
       name: 'Sensor module rev B',
-      targetDay: 100,
-      budget: 180000,
+      targetDay: TARGET_DAY,
+      budget: 1050000,
       deliverables: structuredClone(deliverables),
       milestones: structuredClone(milestones),
     },
@@ -418,13 +439,14 @@ export function sampleScenario(): Scenario {
     effects: {
       handoffDelayDays: 1.5,
       handoffDefectProb: 0.05,
-      approvalDaysPerLevel: 2,
+      approvalDaysPerLevel: 3,
       switchingCost: 0.12,
-      pooledWaitDays: 2,
+      pooledWaitDays: 1,
       multitaskPenalty: 0.15,
     },
     rules: { assignment: 'fifo', wipPerPerson: 1 },
     scorecard: structuredClone(scorecard),
+    sources: { '*': { source: 'template', note: 'Hand-entered defaults of the starter scenario.' } },
   };
   return applyOrgPreset(draft, 'matrix');
 }

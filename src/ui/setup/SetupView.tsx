@@ -9,16 +9,19 @@ import { ProcessesEditor } from './ProcessesEditor';
 import { ProjectEditor } from './ProjectEditor';
 import { RulesEditor } from './RulesEditor';
 import { ScorecardEditor } from './ScorecardEditor';
+import { addFirstPrototype, needsFirstPrototype } from './setupEdits';
 import type { SetupTab } from './shared';
 import './setup.css';
 
 /** Which part of the app an issue's path points at. */
-function locate(path: string | undefined): { tab: SetupTab | 'org'; label: string; processId?: string } | null {
+function locate(
+  path: string | undefined,
+): { tab: SetupTab | 'org'; label: string; processId?: string; stageId?: string } | null {
   if (!path) return null;
-  const [head, id] = path.split('.');
+  const [head, id, sub, subId] = path.split('.');
   switch (head) {
     case 'processes':
-      return { tab: 'processes', label: 'Processes', processId: id };
+      return { tab: 'processes', label: 'Processes', processId: id, stageId: sub === 'stages' ? subId : undefined };
     case 'deliverables':
       return { tab: 'deliverables', label: 'Deliverables' };
     case 'milestones':
@@ -38,8 +41,13 @@ export function SetupView() {
   const scenario = useActiveScenario();
   const update = useUpdateActive();
   const setView = useAppStore((s) => s.setView);
-  const [tab, setTab] = useState<SetupTab>('project');
+  // This view is remounted when the active scenario changes. After an import
+  // (which makes the imported scenario active) it reopens on Import / export,
+  // where the import is confirmed.
+  const justImported = useAppStore((s) => s.lastImport?.id === scenario.id);
+  const [tab, setTab] = useState<SetupTab>(justImported ? 'io' : 'project');
   const [processId, setProcessId] = useState<string | null>(null);
+  const [stageId, setStageId] = useState<string | null>(null);
 
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
   const errors = issues.filter((i) => i.level === 'error');
@@ -64,7 +72,10 @@ export function SetupView() {
       return;
     }
     setTab(where.tab);
-    if (where.processId) setProcessId(where.processId);
+    if (where.processId) {
+      setProcessId(where.processId);
+      setStageId(where.stageId ?? null);
+    }
   };
 
   const props = { scenario, issues, update };
@@ -113,7 +124,15 @@ export function SetupView() {
       <section className="setup-main" id="setup-panel" role="tabpanel" aria-labelledby={`setup-tab-${tab}`}>
         {tab === 'project' ? <ProjectEditor {...props} /> : null}
         {tab === 'deliverables' ? <DeliverablesEditor {...props} /> : null}
-        {tab === 'processes' ? <ProcessesEditor {...props} selectedId={processId} onSelect={setProcessId} /> : null}
+        {tab === 'processes' ? (
+          <ProcessesEditor
+            {...props}
+            selectedId={processId}
+            onSelect={setProcessId}
+            stageId={stageId}
+            onSelectStage={setStageId}
+          />
+        ) : null}
         {tab === 'milestones' ? <MilestonesEditor {...props} /> : null}
         {tab === 'rules' ? <RulesEditor {...props} /> : null}
         {tab === 'scorecard' ? <ScorecardEditor {...props} /> : null}
@@ -134,7 +153,7 @@ export function SetupView() {
                 {warnings.length === 1 ? 'warning' : 'warnings'}.
               </b>{' '}
               {errors.length > 0
-                ? 'Fix the errors before running. Until then, a reload restores the last version without errors.'
+                ? 'Fix the errors before running. Your edits are saved as they are, errors included.'
                 : 'The scenario runs, but check the warnings.'}
             </>
           )}
@@ -144,6 +163,25 @@ export function SetupView() {
             {errors.map(renderIssue)}
             {warnings.map(renderIssue)}
           </ul>
+        ) : null}
+        {needsFirstPrototype(scenario) && !issues.some((i) => /first prototype/i.test(i.message)) ? (
+          <div className="issue issue-warning">
+            <span className="issue-level">△ Suggestion</span>
+            <span>
+              This project builds hardware but has no “First prototype” milestone, so time to first prototype cannot
+              be shown or scored.
+            </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                update((s) => addFirstPrototype(s));
+                setTab('milestones');
+              }}
+            >
+              Add first prototype
+            </button>
+          </div>
         ) : null}
       </aside>
     </div>

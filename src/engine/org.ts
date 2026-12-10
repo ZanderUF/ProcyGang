@@ -34,9 +34,11 @@ export function groupDepth(org: Organization, groupId: string): number {
  */
 export function handoffFactor(a: Person, b: Person): 0 | 0.5 | 1 {
   if (a.id === b.id || a.groupId === b.groupId) return 0;
-  const groupsA = [a.groupId, a.secondLeadGroupId].filter(Boolean);
-  const groupsB = [b.groupId, b.secondLeadGroupId].filter(Boolean);
-  return groupsA.some((g) => groupsB.includes(g)) ? 0.5 : 1;
+  const a2 = a.secondLeadGroupId;
+  const b2 = b.secondLeadGroupId;
+  if (a2 && (a2 === b.groupId || a2 === b2)) return 0.5;
+  if (b2 && b2 === a.groupId) return 0.5;
+  return 1;
 }
 
 /**
@@ -58,19 +60,24 @@ export function approvalLevels(org: Organization, person: Person): number {
     g = groupById(org, g.parentId);
     levels++;
   }
-  if (person.secondLeadGroupId) levels++;
+  if (hasTwoLeads(person)) levels++;
   return levels;
 }
 
+/** True when the person has a second lead in a group other than their primary one. */
 export function hasTwoLeads(person: Person): boolean {
-  return Boolean(person.secondLeadGroupId);
+  return Boolean(person.secondLeadGroupId) && person.secondLeadGroupId !== person.groupId;
 }
 
 /**
  * Fraction of a full-time person actually available to the project:
  * allocation, less the switching cost if they answer to two leads.
+ * The switching cost is read as a fraction in 0..1 (values outside are
+ * clamped, a non-number is 0); the result is never below 0.01 and never above 1.
  */
 export function effectiveCapacity(person: Person, switchingCost: number): number {
-  const loss = hasTwoLeads(person) ? switchingCost : 0;
-  return Math.max(0.01, person.allocation * (1 - loss));
+  const cost = Number.isFinite(switchingCost) ? Math.min(1, Math.max(0, switchingCost)) : 0;
+  const loss = hasTwoLeads(person) ? cost : 0;
+  const allocation = Number.isFinite(person.allocation) ? Math.min(1, Math.max(0, person.allocation)) : 0;
+  return Math.max(0.01, allocation * (1 - loss));
 }

@@ -5,28 +5,41 @@
  *
  * PLAYBACK SPEED: at 1x one simulated week takes one second, except that runs
  * longer than 30 weeks are scaled to take 30 seconds (see baseDaysPerSecond).
- * 2x to 16x multiply that. Playback stops at the day the run finishes.
+ * 2x to 16x multiply that. Playback stops at the day the run finishes, and
+ * the playhead cannot be moved past it.
+ *
+ * A scenario with validation errors is not simulated: the view shows the
+ * same "cannot run until it is fixed" message as the batch runner.
  */
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { simulate, snapshotAt } from '../../engine';
 import type { RunResult, Scenario } from '../../engine';
+import { isStale, useResultsStore } from '../results/resultsStore';
 import { useActiveScenario, useAppStore } from '../store';
 import { DetailStrip } from './DetailStrip';
 import { FlowMap } from './FlowMap';
 import { Legend } from './Legend';
+import { Metrics } from './Metrics';
 import { Roster } from './Roster';
 import { Scrubber } from './Scrubber';
 import { Timeline } from './Timeline';
 import { OverlaySwitch, Transport } from './Transport';
+import { useContentWidth } from './hooks';
 import { computeLayout } from './layout';
-import { baseDaysPerSecond, bottleneckKey, runEnd } from './runData';
+import { baseDaysPerSecond, bottleneckKey, milestoneForecast, runEnd, runProblems } from './runData';
 import { useRunStore } from './runStore';
 import './run.css';
 
 interface Outcome {
   run: RunResult | null;
+  /** Message of an error the engine threw, or null. */
   error: string | null;
+  /** Validation errors that stopped the scenario from being simulated. */
+  problems: string[];
 }
+
+/** How many validation errors the "cannot be run" panel spells out. */
+const PROBLEMS_SHOWN = 3;
 
 // The last run, kept outside React so that leaving the flow view and coming
 // back neither re-simulates nor loses the playhead.
@@ -35,10 +48,15 @@ let last: { scenario: Scenario; seed: number; outcome: Outcome } | null = null;
 function runOnce(scenario: Scenario, seed: number): Outcome {
   if (last && last.scenario === scenario && last.seed === seed) return last.outcome;
   let outcome: Outcome;
-  try {
-    outcome = { run: simulate(scenario, seed), error: null };
-  } catch (err) {
-    outcome = { run: null, error: err instanceof Error ? err.message : String(err) };
+  const problems = runProblems(scenario);
+  if (problems.length > 0) {
+    outcome = { run: null, error: null, problems };
+  } else {
+    try {
+      outcome = { run: simulate(scenario, seed), error: null, problems };
+    } catch (err) {
+      outcome = { run: null, error: err instanceof Error ? err.message : String(err), problems };
+    }
   }
   last = { scenario, seed, outcome };
   return outcome;
@@ -56,6 +74,8 @@ export function RunView() {
   const seedOverride = useRunStore((s) => s.seed);
   const seed = seedOverride ?? scenario.seed;
   const overlay = useRunStore((s) => s.overlay);
+  const rosterOpen = useRunStore((s) => s.rosterOpen);
+  const setRosterOpen = useRunStore((s) => s.setRosterOpen);
   const selectedId = useRunStore((s) => s.selectedId);
   const select = useRunStore((s) => s.select);
   const playing = useRunStore((s) => s.playing);
@@ -68,17 +88,28 @@ export function RunView() {
   // Publish the run for other panels; a new run starts from day 0, paused.
   useEffect(() => {
     const state = useRunStore.getState();
-    if (state.run !== outcome.run || state.runError !== outcome.error || state.runScenarioId !== scenario.id) {
-      state.setRun(outcome.run, outcome.error, scenario.id, true);
+    const error = outcome.error ?? outcome.problems[0] ?? null;
+    if (state.run !== outcome.run || state.runError !== error || state.runScenarioId !== scenario.id) {
+      state.setRun(outcome.run, error, scenario.id, true);
     }
   }, [outcome, scenario.id]);
 
   const tEnd = run ? runEnd(scenario, run) : 1;
-  const t = Math.min(storeT, tEnd);
+  const finishDay = run ? run.finishDay : 0;
+  const t = Math.min(storeT, finishDay);
 
-  const bottleneck = useMemo(() => (run ? bottleneckKey(run) : null), [run]);
-  const layout = useMemo(() => computeLayout(scenario, bottleneck), [scenario, bottleneck]);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const paneWidth = useContentWidth(bodyRef);
+  const runBottleneck = useMemo(() => (run ? bottleneckKey(run) : null), [run]);
+  const layout = useMemo(() => computeLayout(scenario, paneWidth > 0 ? paneWidth : undefined), [scenario, paneWidth]);
   const snapshot = useMemo(() => (run ? snapshotAt(scenario, run, t) : null), [scenario, run, t]);
+
+  // Milestone flags also carry the latest batch figure, when there is a batch that still matches the scenario.
+  const batchEntry = useResultsStore((s) => s.entries[scenario.id]);
+  const forecast = useMemo(
+    () => milestoneForecast(scenario, batchEntry && !isStale(batchEntry, scenario) ? batchEntry.stats : null),
+    [scenario, batchEntry],
+  );
 
   const selected =
     selectedId !== null && scenario.project.deliverables.some((d) => d.id === selectedId) ? selectedId : null;
@@ -142,63 +173,96 @@ export function RunView() {
   const seek = useCallback(
     (value: number) => {
       useRunStore.getState().setPlaying(false);
-      setT(value);
+      setT(Math.min(finishDay, Math.max(0, value)));
     },
-    [setT],
+    [setT, finishDay],
   );
+
+  const hasItems = layout.lanes.length > 0;
+  const moreProblems = outcome.problems.length - PROBLEMS_SHOWN;
 
   return (
     <div className="rv">
       <div className="rv-toolbar">
         <OverlaySwitch />
-        <Transport run={run} tEnd={tEnd} seed={seed} scenarioSeed={scenario.seed} onTogglePlay={togglePlay} />
+        <Transport run={run} onTogglePlay={togglePlay} />
       </div>
 
-      {run && snapshot ? (
-        <>
-          <div className="rv-body">
-            {layout.lanes.length === 0 ? (
-              <p className="rv-empty">This scenario has no deliverables yet. Add some in Setup.</p>
-            ) : overlay === 'timeline' ? (
-              <Timeline scenario={scenario} run={run} t={t} tEnd={tEnd} selectedId={selected} onSelect={select} onSeek={seek} />
-            ) : (
-              <>
-                {overlay === 'utilization' ? (
-                  <Roster scenario={scenario} run={run} snapshot={snapshot} selectedId={selected} onSelect={select} />
-                ) : null}
-                <FlowMap
-                  scenario={scenario}
-                  run={run}
-                  layout={layout}
-                  snapshot={snapshot}
-                  overlay={overlay}
-                  bottleneck={bottleneck}
-                  selectedId={selected}
-                  onSelect={select}
-                />
-              </>
-            )}
-          </div>
-          <div className="rv-foot">
-            {selected !== null ? (
-              <DetailStrip scenario={scenario} run={run} snapshot={snapshot} itemId={selected} onSelect={select} />
-            ) : null}
-            <Legend overlay={overlay} />
-            <Scrubber scenario={scenario} run={run} t={t} tEnd={tEnd} seed={seed} onSeek={seek} />
-          </div>
-        </>
-      ) : (
-        <div className="rv-body">
+      {run && snapshot && hasItems ? (
+        <Roster
+          scenario={scenario}
+          run={run}
+          snapshot={snapshot}
+          open={rosterOpen}
+          onToggle={setRosterOpen}
+          selectedId={selected}
+          onSelect={select}
+        />
+      ) : null}
+
+      <div className="rv-body" ref={bodyRef}>
+        {run && snapshot ? (
+          !hasItems ? (
+            <p className="rv-empty">This scenario has no deliverables yet. Add some in Setup.</p>
+          ) : overlay === 'timeline' ? (
+            <Timeline scenario={scenario} run={run} t={t} tEnd={tEnd} selectedId={selected} onSelect={select} onSeek={seek} />
+          ) : (
+            <FlowMap
+              scenario={scenario}
+              run={run}
+              layout={layout}
+              snapshot={snapshot}
+              overlay={overlay}
+              runBottleneck={runBottleneck}
+              forecast={forecast}
+              selectedId={selected}
+              onSelect={select}
+            />
+          )
+        ) : (
           <div className="rv-error" role="alert">
             <h2>This scenario cannot be run yet</h2>
-            <p>{outcome.error ?? 'The simulation did not return a result.'}</p>
+            {outcome.problems.length > 0 ? (
+              <>
+                <p>
+                  “{scenario.name}” has {outcome.problems.length === 1 ? 'an error' : `${outcome.problems.length} errors`} that must be
+                  fixed first. A batch refuses it for the same reason.
+                </p>
+                <ul>
+                  {outcome.problems.slice(0, PROBLEMS_SHOWN).map((message, i) => (
+                    <li key={i}>{message}</li>
+                  ))}
+                  {moreProblems > 0 ? <li>and {moreProblems} more</li> : null}
+                </ul>
+              </>
+            ) : (
+              <p>{outcome.error ?? 'The simulation did not return a result.'}</p>
+            )}
             <p>Fix it in Setup, where every problem is listed next to the field that causes it.</p>
             <button type="button" className="btn btn-primary" onClick={() => setView('setup')}>
               Open Setup
             </button>
           </div>
+        )}
+      </div>
+
+      {run && snapshot ? (
+        <div className="rv-foot">
+          {selected !== null ? (
+            <DetailStrip
+              scenario={scenario}
+              run={run}
+              snapshot={snapshot}
+              itemId={selected}
+              showStages={overlay === 'timeline'}
+              onSelect={select}
+            />
+          ) : null}
+          <Legend overlay={overlay} />
+          <Metrics scenario={scenario} run={run} t={t} />
+          <Scrubber scenario={scenario} run={run} t={t} tEnd={tEnd} seed={seed} onSeek={seek} />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

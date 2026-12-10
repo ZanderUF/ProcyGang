@@ -20,6 +20,7 @@ export function Legend({ overlay }: { overlay: Overlay }) {
         <li><Bar state="waiting" />Lead time or approval</li>
         <li><Bar state="handoff" />Hand-off</li>
         <li><Bar state="active" rework />Rework pass</li>
+        <li><span aria-hidden="true" className="rv-plan rv-plan-legend" />Plan</li>
         <li><span aria-hidden="true" className="rv-legend-line rv-legend-target" />Target</li>
         <li><span aria-hidden="true" className="rv-legend-diamond" />Milestone</li>
       </ul>
@@ -27,15 +28,22 @@ export function Legend({ overlay }: { overlay: Overlay }) {
   }
   return (
     <ul className="rv-legend" aria-label="Legend">
-      <li><Tok kind="hw" state="active" />Hardware item</li>
-      <li><Tok kind="sw" state="active" />Digital item</li>
+      <li><Tok kind="hw" state="active" />Hardware</li>
+      <li><Tok kind="sw" state="active" />Digital</li>
       <li><Tok kind="sw" state="queued" />In queue</li>
-      <li><Tok kind="sw" state="blocked" />Blocked by a dependency</li>
+      <li><Tok kind="sw" state="blocked" />Blocked</li>
       <li><Tok kind="hw" state="waiting" />Lead time or approval</li>
       <li><Tok kind="sw" state="handoff" />In hand-off</li>
-      <li><Tok kind="hw" state="active" rework />In rework</li>
+      <li><Tok kind="hw" state="active" rework />Rework</li>
       <li><Tok kind="sw" state="not-started" />Not started</li>
       <li><Tok kind="sw" state="done" />Done</li>
+      <li>
+        <svg aria-hidden="true" width="18" height="8" viewBox="0 0 18 8">
+          <path d="M1 4H11" className="rv-legend-stub" />
+          <path d="M11 1 17 4 11 7Z" className="rv-head" />
+        </svg>
+        Needs another item (select one for the route)
+      </li>
     </ul>
   );
 }

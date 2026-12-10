@@ -2,22 +2,77 @@
  * Number formatting for the results panel. Time is in working days, five per
  * week; day 0 is in week 1.
  */
-import type { MetricKey } from '../../engine/types';
+import type { MetricKey, OrgPreset } from '../../engine';
 
 export const NO_VALUE = '–';
 
-export type MetricUnit = 'days' | 'cost' | 'count' | 'share';
+/** Item-days by cause that the panel can chart and compare (see `StageDays` in the engine). */
+export type CauseMetricKey = 'days:queued' | 'days:blocked' | 'days:handoff' | 'days:approval';
 
-export function metricUnit(key: MetricKey): MetricUnit {
+/**
+ * Everything the panel can chart: the engine's scorecard metrics plus flow
+ * measures that every run summary carries but the scorecard cannot score.
+ */
+export type PanelMetricKey = MetricKey | 'reworkLoops' | 'handoffs' | CauseMetricKey;
+
+/**
+ * - days:     a day of the project (shown as a week)
+ * - itemDays: a total of days summed over items (shown as days)
+ */
+export type MetricUnit = 'days' | 'cost' | 'count' | 'share' | 'itemDays';
+
+export function metricUnit(key: PanelMetricKey): MetricUnit {
   if (key === 'cost') return 'cost';
-  if (key === 'escapedDefects') return 'count';
+  if (key === 'escapedDefects' || key === 'reworkLoops' || key === 'handoffs') return 'count';
   if (key === 'peakUtilization') return 'share';
+  if (key.startsWith('days:')) return 'itemDays';
   return 'days';
+}
+
+/** What a count metric counts: ['defect', 'defects']. */
+function countNoun(key: PanelMetricKey): [string, string] {
+  if (key === 'reworkLoops') return ['rework loop', 'rework loops'];
+  if (key === 'handoffs') return ['hand-off', 'hand-offs'];
+  return ['defect', 'defects'];
+}
+
+const PRESET_LABELS: Record<OrgPreset, string> = {
+  product: 'Product team',
+  functional: 'Functional',
+  matrix: 'Matrix',
+  hybrid: 'Hybrid',
+  custom: 'Custom',
+};
+
+/** Name of an organization preset, worded like the preset buttons in the Organization view. */
+export function presetLabel(preset: string): string {
+  return (PRESET_LABELS as Record<string, string>)[preset] ?? preset;
 }
 
 /** Week number a day falls in: days 0–4 are week 1. */
 export function weekOf(day: number): number {
   return Math.floor(day / 5) + 1;
+}
+
+/**
+ * A deadline, which is the END of a day: day 50 is "end of week 10 (day 50)",
+ * not week 11 (where `weekOf` puts the instant after it). A deadline inside a
+ * week is "day 52 (week 11)". Outcomes keep `formatWeek`, so a result in week
+ * 11 no longer carries the same label as a target it missed.
+ */
+export function formatDeadline(day: number): string {
+  if (Number.isNaN(day)) return NO_VALUE;
+  if (!Number.isFinite(day)) return 'never';
+  if (day > 0 && day % 5 === 0) return `end of week ${day / 5} (day ${day})`;
+  return `day ${trimmed(day, 1)} (week ${weekOf(day)})`;
+}
+
+/** Short deadline for axis labels: "end wk 10", "day 52". */
+export function formatDeadlineShort(day: number): string {
+  if (Number.isNaN(day)) return NO_VALUE;
+  if (!Number.isFinite(day)) return 'never';
+  if (day > 0 && day % 5 === 0) return `end wk ${day / 5}`;
+  return `day ${trimmed(day, 1)}`;
 }
 
 /** "week 21". A day that never comes (Infinity) is "never". */
@@ -72,21 +127,25 @@ export function formatCount(n: number): string {
 }
 
 /** A metric value in its real unit, long form: "week 23", "182,400", "1.4 defects", "96%". */
-export function formatMetric(key: MetricKey, value: number): string {
+export function formatMetric(key: PanelMetricKey, value: number): string {
   switch (metricUnit(key)) {
     case 'days':
       return formatWeek(value);
     case 'cost':
       return formatCost(value);
-    case 'count':
-      return Number.isFinite(value) ? `${formatCount(value)} ${value === 1 ? 'defect' : 'defects'}` : NO_VALUE;
+    case 'count': {
+      const [one, many] = countNoun(key);
+      return Number.isFinite(value) ? `${formatCount(value)} ${value === 1 ? one : many}` : NO_VALUE;
+    }
     case 'share':
       return formatPercent(value);
+    case 'itemDays':
+      return formatDays(value);
   }
 }
 
 /** Short form for axes and tables: "wk 23", "182,400", "1.4", "96%". */
-export function formatMetricShort(key: MetricKey, value: number): string {
+export function formatMetricShort(key: PanelMetricKey, value: number): string {
   switch (metricUnit(key)) {
     case 'days':
       return formatWeekShort(value);
@@ -96,11 +155,23 @@ export function formatMetricShort(key: MetricKey, value: number): string {
       return formatCount(value);
     case 'share':
       return formatPercent(value);
+    case 'itemDays':
+      return formatDays(value);
   }
 }
 
+/** A target in its real unit. Day targets are deadlines: "end of week 10 (day 50)". */
+export function formatTarget(key: PanelMetricKey, value: number): string {
+  return metricUnit(key) === 'days' ? formatDeadline(value) : formatMetric(key, value);
+}
+
+/** Short target for axis labels: "end wk 10". */
+export function formatTargetShort(key: PanelMetricKey, value: number): string {
+  return metricUnit(key) === 'days' ? formatDeadlineShort(value) : formatMetricShort(key, value);
+}
+
 /** Long form with the day in brackets for day metrics: "week 23 (day 112)". */
-export function formatMetricDetail(key: MetricKey, value: number): string {
+export function formatMetricDetail(key: PanelMetricKey, value: number): string {
   if (metricUnit(key) === 'days' && Number.isFinite(value)) {
     return `${formatWeek(value)} (day ${trimmed(value, 0)})`;
   }
@@ -108,7 +179,7 @@ export function formatMetricDetail(key: MetricKey, value: number): string {
 }
 
 /** A range of metric values, for a histogram bar: "day 100–105", "180,000–184,000", "90–95%". */
-export function formatRange(key: MetricKey, from: number, to: number): string {
+export function formatRange(key: PanelMetricKey, from: number, to: number): string {
   switch (metricUnit(key)) {
     case 'days': {
       const digits = to - from < 1 ? 1 : 0;
@@ -120,9 +191,11 @@ export function formatRange(key: MetricKey, from: number, to: number): string {
     case 'cost':
       return `${formatCost(from)}–${formatCost(to)}`;
     case 'count':
-      return `${trimmed(from, 1)}–${trimmed(to, 1)} defects`;
+      return `${trimmed(from, 1)}–${trimmed(to, 1)} ${countNoun(key)[1]}`;
     case 'share':
       return `${trimmed(from * 100, 0)}–${trimmed(to * 100, 0)}%`;
+    case 'itemDays':
+      return `${trimmed(from, to - from < 1 ? 1 : 0)}–${formatDays(to)}`;
   }
 }
 
