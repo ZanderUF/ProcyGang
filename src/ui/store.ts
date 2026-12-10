@@ -18,7 +18,7 @@ import {
 } from '../model';
 import type { PresetName } from '../model';
 
-export type View = 'flow' | 'org' | 'setup';
+export type View = 'dashboard' | 'flow' | 'schedule' | 'org' | 'setup';
 
 export const STORAGE_KEY = 'procygang.v1';
 export const HISTORY_LIMIT = 100;
@@ -93,7 +93,7 @@ function initialScenarios(): Scenario[] {
 }
 
 function isView(v: unknown): v is View {
-  return v === 'flow' || v === 'org' || v === 'setup';
+  return v === 'dashboard' || v === 'flow' || v === 'schedule' || v === 'org' || v === 'setup';
 }
 
 function storage(): Storage | null {

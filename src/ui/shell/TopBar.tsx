@@ -7,7 +7,9 @@ import type { View } from '../store';
 import { VariantMenu } from './VariantMenu';
 
 const VIEWS: { id: View; label: string }[] = [
+  { id: 'dashboard', label: 'Dashboard' },
   { id: 'flow', label: 'Flow map' },
+  { id: 'schedule', label: 'Schedule' },
   { id: 'org', label: 'Organization' },
   { id: 'setup', label: 'Setup' },
 ];
