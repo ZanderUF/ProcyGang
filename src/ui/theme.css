@@ -1,0 +1,100 @@
+/* Design tokens, taken from the approved mockups in docs/design/. Style everything through these. */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --ground: #eef1ee;
+  --panel: #ffffff;
+  --ink: #17212b;
+  --ink-soft: #2c3844;
+  --muted: #55606b;
+  --line: #6b7680;
+  --border: #c9d0d6;
+  --border-soft: #d5dbd7;
+  /* Edge of a control the user types or picks in: 3.6:1 on --panel, 3.1:1 on
+     --ground (WCAG 1.4.11 asks for 3:1). --border stays for cards and dividers. */
+  --field-border: #7f8992;
+  --track: #e3e7e4;
+  --band: #e1e7e3;
+  --hw: #c2541d; /* hardware items */
+  --hw-tint: #f8ede4;
+  --hw-text: #8a3a12;
+  --sw: #2458c6; /* digital items */
+  --sw-tint: #e6edfa;
+  --sw-text: #1b438f;
+  --alert: #b3261e; /* bottleneck, overload */
+  --select: #7a3eb8; /* selection, presence */
+  --select-tint: #f1e9f9;
+  --select-text: #5b2a91;
+  /* Text on a fill of --ink (pressed tabs, primary buttons), and its quieter second line. */
+  --on-ink: #ffffff;
+  --on-ink-soft: #c9d0d6;
+  /* Text and marks on a fill of --hw, --sw, --alert or --select. */
+  --on-accent: #ffffff;
+  /* The top bar keeps its own ground in both themes. */
+  --bar: #17212b;
+  --bar-ink: #ffffff;
+  --bar-sub: #c9d0d6;
+  --bar-soft: #2c3844;
+  --bar-line: #3a4652;
+  --bar-muted: #9aa4ad;
+  --shadow-soft: rgba(23, 33, 43, 0.18);
+  --shadow-strong: rgba(23, 33, 43, 0.3);
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius: 10px;
+}
+/*
+ * Dark: navy ground and panels, light ink. Contrast, computed (WCAG 2.x):
+ * --ink 15.8:1 on --ground, 14.1:1 on --panel; --muted 8.2 / 7.4 (5.7 on
+ * --track); --field-border 5.3 / 4.7; --select (focus ring) 7.4 / 6.6;
+ * --alert 7.5 / 6.7; --hw 7.3 / 6.6; --sw 6.9 / 6.2; --line 6.0 / 5.4.
+ * Hardware stays orange and digital stays blue, lightened so they hold on navy.
+ */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --ground: #0d1424;
+  --panel: #161f33;
+  --ink: #e9eef7;
+  --ink-soft: #cfd7e5;
+  --muted: #a3aec2;
+  --line: #8794ac;
+  --border: #36435c;
+  --border-soft: #293449;
+  --field-border: #7c8aa5;
+  --track: #27334b;
+  --band: #202b42;
+  --hw: #f0894d;
+  --hw-tint: #3b281f;
+  --hw-text: #ffbd92;
+  --sw: #6c9dff;
+  --sw-tint: #1c2d55;
+  --sw-text: #b0caff;
+  --alert: #ff8078;
+  --select: #b892f5;
+  --select-tint: #2e2550;
+  --select-text: #d6c0ff;
+  --on-ink: #0d1424;
+  --on-ink-soft: #36435c;
+  --on-accent: #0d1424;
+  --bar: #0a101d;
+  --bar-ink: #e9eef7;
+  --bar-sub: #a3aec2;
+  --bar-soft: #1d2942;
+  --bar-line: #36435c;
+  --bar-muted: #8794ac;
+  --shadow-soft: rgba(0, 0, 0, 0.5);
+  --shadow-strong: rgba(0, 0, 0, 0.65);
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+}
+button { font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
