@@ -57,8 +57,8 @@ export function ProcessTextEditor({
   onSelectStage: (id: string | null) => void;
 }) {
   const { defaultSkill } = orgSkills(scenario);
-  const [text, setText] = useState(() => processToText(proc));
-  const [synced, setSynced] = useState(proc);
+  // What was typed, and the process it was typed against.
+  const [draft, setDraft] = useState(() => ({ text: processToText(proc), proc }));
   const [pane, setPane] = useState<'code' | 'templates'>('code');
   const [confirmTemplate, setConfirmTemplate] = useState<string | null>(null);
   const [caret, setCaret] = useState({ line: 1, column: 1 });
@@ -75,19 +75,22 @@ export function ProcessTextEditor({
   const statusId = useId();
   const helpId = useId();
 
-  // The scenario changed from outside the text (undo, the form on the right,
-  // the drawing): write the text again, unless it already says the same.
-  if (synced !== proc) {
-    setSynced(proc);
-    const res = parseProcessText(text, proc, { defaultSkill });
-    if (res.errors.length > 0 || !sameProcess(res.process, proc)) setText(processToText(proc));
-  }
+  // When the scenario changed from outside the text (undo, the form on the
+  // right, the drawing) the text is written again, unless what was typed
+  // already says the same.
+  const text = useMemo(() => {
+    if (draft.proc === proc) return draft.text;
+    const res = parseProcessText(draft.text, proc, { defaultSkill });
+    return res.errors.length > 0 || !sameProcess(res.process, proc) ? processToText(proc) : draft.text;
+  }, [draft, proc, defaultSkill]);
 
   const parsed = useMemo(() => parseProcessText(text, proc, { defaultSkill }), [text, proc, defaultSkill]);
   const errors = parsed.errors;
   const broken = errors.length > 0;
   const lines = useMemo(() => text.split('\n'), [text]);
   const errorLines = new Set(errors.map((e) => e.line));
+  // After the text was written again the caret may point past its end.
+  const at = caret.line > lines.length ? lineColumn(text, text.length) : caret;
 
   const stage = proc.stages.find((s) => s.id === stageId) ?? proc.stages[0];
   const lineOfStage = (id: string): number | undefined => {
@@ -107,24 +110,27 @@ export function ProcessTextEditor({
         });
 
   const change = (value: string, options: { matchByNameOnly?: boolean } = {}) => {
-    setText(value);
     const res = parseProcessText(value, proc, { defaultSkill, ...options });
-    if (res.errors.length === 0 && !sameProcess(res.process, proc)) {
-      update((s) => replaceProcess(s, res.process), `process-text:${proc.id}`);
-    }
+    const next = res.errors.length === 0 ? replaceProcess(scenario, res.process) : scenario;
+    if (next !== scenario) update(() => next, `process-text:${proc.id}`);
+    // The draft belongs to the process it produced, so that undo (which brings
+    // back an earlier process) is seen as a change from outside.
+    setDraft({ text: value, proc: next.processes.find((p) => p.id === proc.id) ?? proc });
   };
 
   const readCaret = () => {
     const el = area.current;
     if (!el) return;
-    const at = lineColumn(el.value, el.selectionStart);
-    setCaret((c) => (c.line === at.line && c.column === at.column ? c : at));
+    const here = lineColumn(el.value, el.selectionStart);
+    if (here.line !== caret.line || here.column !== caret.column) setCaret(here);
     // Only a caret the user moved chooses the stage; the text being rewritten does not.
     if (document.activeElement !== el) return;
     const res = parseProcessText(el.value, proc, { defaultSkill });
+    // A line that cannot be read is no stage yet: the stage shown stays.
+    if (res.errors.some((e) => e.line === here.line)) return;
     let index = -1;
     res.stageLines.forEach((line, i) => {
-      if (line <= at.line) index = i;
+      if (line <= here.line) index = i;
     });
     const id = res.process.stages[Math.max(0, index)]?.id;
     if (id !== undefined && id !== stage?.id && proc.stages.some((s) => s.id === id)) {
@@ -195,6 +201,46 @@ export function ProcessTextEditor({
   const loops = reworkArcs(proc.stages).length;
   const state = broken ? `${plural(errors.length, 'error')}, not saved` : 'Ready';
   const pickingHere = picking !== null && picking === stage?.id;
+
+  // The drawing is not drawn again for every key typed, only when what it shows changes.
+  const latest = useRef({ lineOfStage, goTo });
+  useEffect(() => {
+    latest.current = { lineOfStage, goTo };
+  });
+  const selectedId = stage?.id ?? null;
+  const drawing = useMemo(
+    () => (
+      <div className={broken ? 'pt-stale' : undefined} style={{ zoom: scale }} inert={broken}>
+        <ProcessDiagram
+          proc={proc}
+          issues={issues}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            onSelectStage(id);
+            setPicking(null);
+            const line = latest.current.lineOfStage(id);
+            if (line !== undefined) latest.current.goTo(line, 1, false);
+          }}
+          onInsert={(at) => {
+            const res = insertStage(scenario, proc.id, defaultSkill, at);
+            update(() => res.scenario);
+            onSelectStage(res.id);
+          }}
+          onMove={(id, to) => {
+            update((s) => moveStageTo(s, proc.id, id, to));
+            onSelectStage(id);
+          }}
+          pickingFor={pickingHere ? picking : null}
+          onPick={(targetId) => {
+            if (stage) update((s) => setReworkTarget(s, proc.id, stage.id, targetId));
+            setPicking(null);
+          }}
+        />
+      </div>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [proc, issues, scenario, selectedId, scale, broken, pickingHere, defaultSkill],
+  );
 
   return (
     <div className="pt">
@@ -311,7 +357,7 @@ export function ProcessTextEditor({
                     {lines.map((_, i) => (
                       <div
                         key={i}
-                        className={`pt-ln${i + 1 === caret.line ? ' pt-ln-cur' : ''}${errorLines.has(i + 1) ? ' pt-ln-err' : ''}${i + 1 === stageLine ? ' pt-ln-stage' : ''}`}
+                        className={`pt-ln${i + 1 === at.line ? ' pt-ln-cur' : ''}${errorLines.has(i + 1) ? ' pt-ln-err' : ''}${i + 1 === stageLine ? ' pt-ln-stage' : ''}`}
                       >
                         {errorLines.has(i + 1) ? '!' : ''}
                         {i + 1}
@@ -338,9 +384,6 @@ export function ProcessTextEditor({
                     setCopied('');
                   }}
                   onSelect={readCaret}
-                  onKeyUp={readCaret}
-                  onClick={readCaret}
-                  onFocus={readCaret}
                   onScroll={syncGutter}
                 />
               </div>
@@ -386,7 +429,7 @@ export function ProcessTextEditor({
                 <span role="status" className={broken ? 'pt-status-bad' : undefined}>
                   {state}
                 </span>
-                {' · '}Ln {caret.line}, Col {caret.column} · {plural(lines.length, 'line')}
+                {' · '}Ln {at.line}, Col {at.column} · {plural(lines.length, 'line')}
               </div>
             </>
           ) : (
@@ -501,33 +544,7 @@ export function ProcessTextEditor({
                 Showing the last text without errors.
               </div>
             ) : null}
-            <div className={broken ? 'pt-stale' : undefined} style={{ zoom: scale }} inert={broken}>
-              <ProcessDiagram
-                proc={proc}
-                issues={issues}
-                selectedId={stage?.id ?? null}
-                onSelect={(id) => {
-                  onSelectStage(id);
-                  setPicking(null);
-                  const line = lineOfStage(id);
-                  if (line !== undefined) goTo(line, 1, false);
-                }}
-                onInsert={(at) => {
-                  const res = insertStage(scenario, proc.id, defaultSkill, at);
-                  update(() => res.scenario);
-                  onSelectStage(res.id);
-                }}
-                onMove={(id, to) => {
-                  update((s) => moveStageTo(s, proc.id, id, to));
-                  onSelectStage(id);
-                }}
-                pickingFor={pickingHere ? picking : null}
-                onPick={(targetId) => {
-                  if (stage) update((s) => setReworkTarget(s, proc.id, stage.id, targetId));
-                  setPicking(null);
-                }}
-              />
-            </div>
+            {drawing}
           </div>
           <div className="pt-status">
             {pickingHere
@@ -540,7 +557,7 @@ export function ProcessTextEditor({
 
         <section className="pt-pane pt-props" aria-label="Stage under the caret">
           <div className="pt-pane-head">
-            <h3 className="section-title">Stage on line {stageLine ?? '–'}</h3>
+            <h3 className="section-title">{stageLine !== undefined ? `Stage on line ${stageLine}` : 'Stage'}</h3>
           </div>
           {broken ? (
             <div className="pt-note" role="status">

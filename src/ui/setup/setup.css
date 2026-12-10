@@ -267,9 +267,9 @@
 .pt-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pt-bar-msg { font-size: 12px; line-height: 16px; color: var(--muted); }
 .pt-grid {
-  --pt-height: clamp(340px, calc(100vh - 300px), 660px);
+  --pt-height: clamp(340px, calc(100vh - 288px), 680px);
   display: grid;
-  grid-template-columns: minmax(340px, 5fr) minmax(0, 6fr) 304px;
+  grid-template-columns: minmax(340px, 1fr) minmax(0, 1fr) 304px;
   gap: 12px;
   align-items: start;
 }
@@ -286,7 +286,7 @@
 .pt-pane-head { flex: 0 0 auto; min-height: 44px; padding: 6px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border-soft); }
 .pt-props { overflow-y: auto; }
 @container (max-width: 1080px) {
-  .pt-grid { grid-template-columns: minmax(300px, 5fr) minmax(0, 6fr); }
+  .pt-grid { grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); }
   .pt-props { grid-column: 1 / -1; height: auto; }
 }
 @container (max-width: 680px) {
@@ -363,8 +363,12 @@
 .pt-props .card { border: 0; border-radius: 0; padding: 12px; }
 .pt-props .card-invalid { border: 2px solid var(--alert); padding: 10px; }
 .pt-props .stage-head { flex-wrap: wrap; }
-.pt-props .stage-head .grow { display: none; }
-.pt-props .stage-head .field { flex: 1 1 140px; width: auto !important; }
+/* The pane's heading already says which stage this is. */
+.pt-props .stage-head .stage-num, .pt-props .stage-head .grow { display: none; }
+.pt-props .stage-head .field { flex: 1 1 100%; width: auto !important; }
+@container (max-width: 1080px) {
+  .pt-props .stage-head .field { flex: 1 1 180px; }
+}
 .pt-props .stage-fields, .pt-props .stage-note { padding-left: 0; }
 
 .pt-templates { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }

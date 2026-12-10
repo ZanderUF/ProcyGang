@@ -78,8 +78,8 @@ export function ProcessesEditor({
         </p>
       ) : (
         <p className="setup-lead">
-          One stage per line, in the order the stages run. The drawing and the scenario follow the text as you type,
-          as long as it has no errors.
+          One stage per line, in the order the stages run. The drawing and the scenario follow the text while it has
+          no errors.
         </p>
       )}
       <div className="proc-tabs" role="group" aria-label="Processes">
