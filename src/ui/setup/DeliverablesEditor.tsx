@@ -1,7 +1,19 @@
-import { Fragment } from 'react';
+import { Fragment, useContext } from 'react';
 import type { ReactNode } from 'react';
 import type { Dependency, Deliverable, Scenario } from '../../engine/types';
-import { Input, MoreButton, ScrollArea, SelectField, Tag, isFilteredOut, useFold, useInputs } from '../components';
+import {
+  ImpactContext,
+  ImpactGlyph,
+  Input,
+  MoreButton,
+  ScrollArea,
+  SelectField,
+  Tag,
+  isFilteredOut,
+  summariseImpact,
+  useFold,
+  useInputs,
+} from '../components';
 import { addDeliverable, patchDeliverable, removeDeliverable } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
 import type { EditorProps } from './shared';
@@ -46,6 +58,7 @@ function FoldedLine({ paths, of, line, children }: { paths: string[]; of: string
 
 export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
   const { catalog, onlyChanged } = useInputs();
+  const ranking = useContext(ImpactContext);
   const { deliverables } = scenario.project;
   // The build quantity only multiplies material cost, so it is offered where a stage has one.
   const materialProcesses = new Set(
@@ -93,10 +106,11 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                       <Input path={`${base}.name`} hideLabel required always width="auto" />
                     </td>
                     <td>
-                      <div style={{ paddingTop: 5 }}>
+                      <div className="dep-kind">
                         <Tag tone={d.kind === 'hardware' ? 'hw' : 'sw'} title="Set by the process it follows">
                           {d.kind === 'hardware' ? '■ Hardware' : '● Digital'}
                         </Tag>
+                        <ImpactGlyph summary={summariseImpact(ranking, { under: base })} of={d.name} />
                       </div>
                     </td>
                     <td style={{ minWidth: 170, width: '26%' }}>

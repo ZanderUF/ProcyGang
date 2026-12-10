@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { ProcessFlow, Stage, StageKind } from '../../engine/types';
 import type { ValidationIssue } from '../../model';
-import { ScrollArea } from '../components';
+import { ImpactContext, ImpactGlyph, STALE_IMPACT_TEXT, ScrollArea, highImpactText, summariseImpact } from '../components';
 import { hasErrorUnder } from './shared';
 
 /** Width of one station and of the gap between two stations (which holds the arrow and the insert button). */
@@ -117,6 +117,7 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
   const dragFrom = dragId === null ? -1 : stages.findIndex((s) => s.id === dragId);
   const pickingIndex = pickingFor === null ? -1 : stages.findIndex((s) => s.id === pickingFor);
   const hw = proc.kind === 'hardware';
+  const ranking = useContext(ImpactContext);
 
   useEffect(() => {
     scroller.current?.querySelector('.pd-selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -170,6 +171,9 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
             ]
               .filter(Boolean)
               .join(' · ');
+            const impact = summariseImpact(ranking, { under: `processes.${proc.id}.stages.${stage.id}` });
+            const impactWords =
+              impact.high > 0 ? `, ${highImpactText(impact.high)}${impact.stale ? ` (${STALE_IMPACT_TEXT})` : ''}` : '';
             return (
               <div className="pd-cell" key={stage.id}>
                 <InsertGap
@@ -194,7 +198,7 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
                   aria-label={
                     pickable
                       ? `Send rework back to stage ${index + 1}, ${stage.name}`
-                      : `Stage ${index + 1}: ${stage.name}, ${detail}${target ? `, rework from ${target.name}` : ''}${invalid ? ', has errors' : ''}`
+                      : `Stage ${index + 1}: ${stage.name}, ${detail}${target ? `, rework from ${target.name}` : ''}${invalid ? ', has errors' : ''}${impactWords}`
                   }
                   title={pickable ? `Send rework back to ${stage.name}` : 'Click to edit. Drag to reorder.'}
                   onClick={() => (pickable ? onPick(stage.id) : onSelect(stage.id))}
@@ -226,6 +230,8 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
                   <span className="pd-name">
                     {stage.name}
                     {invalid ? <span className="pd-flag"> (!)</span> : null}
+                    {impact.high > 0 ? ' ' : null}
+                    <ImpactGlyph summary={impact} className="pd-impact" />
                   </span>
                   <span className="pd-detail">{detail}</span>
                 </button>

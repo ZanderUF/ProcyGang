@@ -26,10 +26,15 @@ export function useSetupSummaries(active: Scenario): Map<string, SetupDiff> {
   );
 }
 
-function useOpenWhere(): (where: SetupWhere) => void {
+/** Open a row where it is edited: on its field when the row is one input, otherwise on its section. */
+function useOpenRow(): (row: SetupRow) => void {
   const setView = useAppStore((s) => s.setView);
   const setSetupTab = useAppStore((s) => s.setSetupTab);
-  return (where) => {
+  const focusInput = useAppStore((s) => s.focusInput);
+  return (row) => {
+    if (row.focus !== undefined && focusInput(row.focus)) return;
+    const where: SetupWhere | null = row.where;
+    if (!where) return;
     if (where.view === 'setup' && where.tab) setSetupTab(where.tab);
     setView(where.view);
   };
@@ -68,7 +73,7 @@ export function SetupDifferences({ active }: { active: Scenario }) {
   const entries = useResultsStore((s) => s.entries);
   const updateScenario = useAppStore((s) => s.updateScenario);
   const undo = useAppStore((s) => s.undo);
-  const openWhere = useOpenWhere();
+  const openRow = useOpenRow();
 
   const [picked, setPicked] = useState<string | null>(null);
   const [status, setStatus] = useState<CopyStatus | null>(null);
@@ -226,7 +231,7 @@ export function SetupDifferences({ active }: { active: Scenario }) {
                                 type="button"
                                 className="sd-link"
                                 aria-label={`Edit ${rowName(row)} in ${whereLabel(row.where)}`}
-                                onClick={() => row.where && openWhere(row.where)}
+                                onClick={() => openRow(row)}
                               >
                                 Edit in {whereLabel(row.where)}
                               </button>

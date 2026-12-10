@@ -12,6 +12,7 @@ import {
   structureLabel,
   useInputs,
 } from '../components';
+import { MarksLegend } from '../sensitivity/ImpactProvider';
 import { usePrefs } from '../shell/prefs';
 import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { EffectsPanel, GroupPanel, PersonPanel } from './OrgPanels';
@@ -63,6 +64,7 @@ function SideSettings({
         onChange={onShowAll}
         hint="Opens every “More settings” here and in Setup"
       />
+      <MarksLegend />
     </div>
   );
 }
@@ -75,16 +77,25 @@ export function OrgView() {
   const applyPreset = useAppStore((s) => s.applyPreset);
   const { org } = scenario;
 
-  const [selection, setSelection] = useState<Selection>(() => {
-    const first = org.people[0];
-    return first ? { kind: 'person', id: first.id } : null;
-  });
+  // The selection lives in the app store, so a jump to an input can select its person or group.
+  const stored = useAppStore((s) => s.orgSelection);
+  const setSelection = useAppStore((s) => s.selectOrg);
+  const focus = useAppStore((s) => s.focus);
+  // The first person to start with, as chosen when the view opened: not whoever is first after an edit.
+  const [firstId] = useState(() => org.people[0]?.id ?? null);
+  const selection: Selection =
+    stored?.scenarioId === scenario.id ? stored.selection : firstId !== null ? { kind: 'person', id: firstId } : null;
   const [dragId, setDragId] = useState<string | null>(null);
   const [pending, setPending] = useState<PresetName | null>(null);
   const [announce, setAnnounce] = useState('');
   const showAll = usePrefs((s) => s.showAllSettings) ?? false;
   const setShowAll = usePrefs((s) => s.setShowAllSettings);
   const [onlyChanged, setOnlyChanged] = useState(false);
+  // A jump to an input shows its field whatever was filtered away.
+  const focusSeq = focus?.seq;
+  useEffect(() => {
+    if (focusSeq !== undefined) setOnlyChanged(false);
+  }, [focusSeq]);
 
   const stats = useMemo(() => structureStats(scenario), [scenario]);
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
@@ -179,7 +190,7 @@ export function OrgView() {
   const orgIssues = issues.filter((i) => i.level === 'error' && i.path?.startsWith('org.groups') && !i.path.includes('.parentId'));
 
   return (
-    <InputsProvider scenario={scenario} issues={issues} update={update} showAll={showAll} onlyChanged={onlyChanged}>
+    <InputsProvider scenario={scenario} issues={issues} update={update} showAll={showAll} onlyChanged={onlyChanged} focus={focus}>
     <div className="org">
       <aside className="org-rail" aria-label="Structure presets and saved structures">
         <div className="org-rail-group">

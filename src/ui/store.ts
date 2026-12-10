@@ -17,6 +17,8 @@ import {
   validateScenario,
 } from '../model';
 import type { PresetName } from '../model';
+import { focusTarget } from './focusTarget';
+import type { OrgSelection } from './focusTarget';
 import { locateIssue } from './setup/shared';
 import type { SetupTab } from './setup/shared';
 
@@ -30,6 +32,23 @@ const COALESCE_MS = 1000;
 interface HistoryStack {
   past: Scenario[];
   future: Scenario[];
+}
+
+export type { OrgSelection };
+
+/** The process and stage open under Setup › Processes. Null = the first one. */
+export interface SetupSelection {
+  /** The scenario the selection was made in; it does not carry over to another. */
+  scenarioId: string;
+  processId: string | null;
+  stageId: string | null;
+}
+
+/** A request to bring the field of one input into view; see `focusInput`. */
+export interface FocusRequest {
+  path: string;
+  /** Changes with every request, so asking for the same input twice works. */
+  seq: number;
 }
 
 export type ImportResult = { ok: true; id: string } | { ok: false; error: string };
@@ -49,14 +68,44 @@ export interface AppState {
   lastImport: { id: string; name: string } | null;
   /** The section of Setup that is open. Kept while the app is open; not persisted. */
   setupTab: SetupTab;
+  /**
+   * What is selected in Setup › Processes and in the Organization view. Here
+   * (not in the views) so `focusInput` can select the thing an input belongs
+   * to. Kept while the view stays open, forgotten when the view changes; a
+   * selection made in another scenario does not count. Not persisted.
+   */
+  setupSelection: SetupSelection | null;
+  /** Null = nothing chosen yet (the view selects the first person); `selection: null` = deselected. */
+  orgSelection: { scenarioId: string; selection: OrgSelection } | null;
+  /** The input the app is jumping to, until its field has been focused. Not persisted. */
+  focus: FocusRequest | null;
 
   setView: (view: View) => void;
   setActive: (id: string) => void;
   setSetupTab: (tab: SetupTab) => void;
+  /** Open a process under Setup › Processes, on its first stage. */
+  selectProcess: (processId: string) => void;
+  /** Open a stage of the selected process; null = its first stage. */
+  selectStage: (stageId: string | null) => void;
+  /** Select a person or a group in the Organization view; null = nothing. */
+  selectOrg: (selection: OrgSelection) => void;
   /**
-   * Go to where the active scenario's first problem is: the Setup section it
-   * is in, or the Organization view. Errors come before warnings. Without a
-   * problem that names a place, Setup opens on the section it was last on.
+   * Jump to an input of the active scenario: open its view and Setup section,
+   * select what it belongs to (the process and stage, the person or group),
+   * and ask for its field to be opened up ("More settings"), scrolled into
+   * view, focused and highlighted (`useFocusedInput` does that part). `path`
+   * is a catalog path; the path of an entity or of a validation issue also
+   * works and gets as close as it can. Returns false, changing nothing, when
+   * the path names no place.
+   */
+  focusInput: (path: string) => boolean;
+  /** The field of `focus` has been dealt with. */
+  clearFocus: () => void;
+  /**
+   * Go to where the active scenario's first problem is: the input it is
+   * about, or failing that the Setup section it is in or the Organization
+   * view. Errors come before warnings. Without a problem that names a place,
+   * Setup opens on the section it was last on.
    */
   openProblem: () => void;
   /**
@@ -165,10 +214,27 @@ function save(state: AppState): void {
 }
 
 let lastEdit: { id: string; key: string; at: number } | null = null;
+let focusSeq = 0;
 
-function freshState(): Pick<AppState, 'scenarios' | 'activeId' | 'view' | 'history' | 'lastImport' | 'setupTab'> {
+/** The parts of the state that are about where the user is, not about the scenarios. */
+const NO_SELECTION = { setupSelection: null, orgSelection: null, focus: null } as const;
+
+type Fresh = Pick<
+  AppState,
+  'scenarios' | 'activeId' | 'view' | 'history' | 'lastImport' | 'setupTab' | 'setupSelection' | 'orgSelection' | 'focus'
+>;
+
+function freshState(): Fresh {
   const scenarios = initialScenarios();
-  return { scenarios, activeId: scenarios[0]?.id ?? '', view: 'flow', history: {}, lastImport: null, setupTab: 'project' };
+  return {
+    scenarios,
+    activeId: scenarios[0]?.id ?? '',
+    view: 'flow',
+    history: {},
+    lastImport: null,
+    setupTab: 'project',
+    ...NO_SELECTION,
+  };
 }
 
 /** `name`, or `name (2)`, `name (3)`… if a scenario other than `exceptId` already has it. */
@@ -326,12 +392,8 @@ export function scenarioFamilies(scenarios: readonly Scenario[]): { key: string;
   return [...groups].map(([key, variants]) => ({ key, variants }));
 }
 
-/**
- * Where the first problem of a scenario is: a Setup section, 'org' for the
- * Organization view, or null when nothing is wrong (or no problem names a
- * place). Errors come before warnings.
- */
-export function problemTarget(scenario: Scenario): SetupTab | 'org' | null {
+/** The path of the first problem of a scenario that names a place. Errors come before warnings. */
+export function problemPath(scenario: Scenario): string | null {
   let issues: ReturnType<typeof validateScenario>;
   try {
     issues = validateScenario(scenario);
@@ -340,12 +402,20 @@ export function problemTarget(scenario: Scenario): SetupTab | 'org' | null {
   }
   for (const level of ['error', 'warning'] as const) {
     for (const issue of issues) {
-      if (issue.level !== level) continue;
-      const where = locateIssue(issue.path);
-      if (where) return where.tab;
+      if (issue.level === level && issue.path !== undefined && locateIssue(issue.path)) return issue.path;
     }
   }
   return null;
+}
+
+/**
+ * Where the first problem of a scenario is: a Setup section, 'org' for the
+ * Organization view, or null when nothing is wrong (or no problem names a
+ * place). Errors come before warnings.
+ */
+export function problemTarget(scenario: Scenario): SetupTab | 'org' | null {
+  const path = problemPath(scenario);
+  return path === null ? null : (locateIssue(path)?.tab ?? null);
 }
 
 /** "Matrix copy (2)" → "Matrix", so copies of copies do not pile up suffixes. */
@@ -355,12 +425,15 @@ function copyBaseName(name: string): string {
 
 export const useAppStore = create<AppState>((set, get) => {
   const loaded = load();
-  const start = loaded ? { ...loaded, history: {}, lastImport: null, setupTab: 'project' as SetupTab } : freshState();
+  const start: Fresh = loaded
+    ? { ...loaded, history: {}, lastImport: null, setupTab: 'project', ...NO_SELECTION }
+    : freshState();
 
   return {
     ...start,
 
-    setView: (view) => set({ view, lastImport: null }),
+    // A selection lasts while its view is open, as it did when the views held it themselves.
+    setView: (view) => set(view === get().view ? { view, lastImport: null } : { view, lastImport: null, ...NO_SELECTION }),
 
     setActive: (id) => {
       if (get().scenarios.some((s) => s.id === id)) set({ activeId: id, lastImport: null });
@@ -368,12 +441,54 @@ export const useAppStore = create<AppState>((set, get) => {
 
     setSetupTab: (setupTab) => set({ setupTab }),
 
+    selectProcess: (processId) => set({ setupSelection: { scenarioId: get().activeId, processId, stageId: null } }),
+
+    selectStage: (stageId) => {
+      const { activeId, setupSelection } = get();
+      const processId = setupSelection?.scenarioId === activeId ? setupSelection.processId : null;
+      set({ setupSelection: { scenarioId: activeId, processId, stageId } });
+    },
+
+    selectOrg: (selection) => set({ orgSelection: { scenarioId: get().activeId, selection } }),
+
+    focusInput: (path) => {
+      const state = get();
+      const active = state.scenarios.find((s) => s.id === state.activeId);
+      const target = active ? focusTarget(active, path) : null;
+      if (!active || !target) return false;
+      const sameView = state.view === target.view;
+      const next: Partial<AppState> = {
+        view: target.view,
+        lastImport: null,
+        focus: target.field === null ? null : { path: target.field, seq: ++focusSeq },
+        // Arriving from another view starts from that view's own first selection.
+        setupSelection: sameView ? state.setupSelection : null,
+        orgSelection: sameView ? state.orgSelection : null,
+      };
+      if (target.tab !== undefined) next.setupTab = target.tab;
+      if (target.processId !== undefined) {
+        next.setupSelection = { scenarioId: active.id, processId: target.processId, stageId: target.stageId ?? null };
+      }
+      if (target.org !== undefined) next.orgSelection = { scenarioId: active.id, selection: target.org };
+      set(next);
+      return true;
+    },
+
+    clearFocus: () => {
+      if (get().focus !== null) set({ focus: null });
+    },
+
     openProblem: () => {
       const state = get();
       const active = state.scenarios.find((s) => s.id === state.activeId);
-      const target = active ? problemTarget(active) : null;
-      if (target === 'org') set({ view: 'org', lastImport: null });
-      else set({ view: 'setup', setupTab: target ?? state.setupTab, lastImport: null });
+      const path = active ? problemPath(active) : null;
+      if (path !== null && get().focusInput(path)) return;
+      const target = path === null ? null : (locateIssue(path)?.tab ?? null);
+      if (target === 'org') get().setView('org');
+      else {
+        get().setView('setup');
+        set({ setupTab: target ?? state.setupTab });
+      }
     },
 
     updateScenario: (id, recipe, coalesceKey) => {

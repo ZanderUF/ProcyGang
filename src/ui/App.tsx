@@ -3,12 +3,14 @@ import { ScheduleView } from './schedule/ScheduleView';
 import { OrgView } from './org/OrgView';
 import { ResultsPanel } from './results/ResultsPanel';
 import { RunView } from './run/RunView';
+import { ImpactProvider } from './sensitivity/ImpactProvider';
 import { SetupView } from './setup/SetupView';
 import { Sidebar } from './shell/Sidebar';
 import { TopBar } from './shell/TopBar';
 import { sidebarCollapsed, useApplyTheme, usePrefs, useWindowWidth } from './shell/prefs';
 import { useEffect } from 'react';
 import { useAppStore, useUndoShortcuts } from './store';
+import { useFocusedInput } from './useFocusedInput';
 import './shell/shell.css';
 
 export function App() {
@@ -18,6 +20,7 @@ export function App() {
   const activeId = useAppStore((s) => s.activeId);
   useUndoShortcuts();
   useApplyTheme();
+  useFocusedInput();
 
   const width = useWindowWidth();
   const choice = usePrefs((s) => s.sidebar);
@@ -44,6 +47,8 @@ export function App() {
       <div className="app-frame" data-side={collapsed ? 'rail' : 'open'}>
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(view, !collapsed)} />
       <main className="app-body" id="main" tabIndex={-1}>
+        {/* The ranking of the active scenario, for the impact marks on inputs in every view. */}
+        <ImpactProvider>
         {view === 'flow' ? (
           <div className="flow-layout">
             <section className="flow-main" aria-label="Flow map">
@@ -58,6 +63,7 @@ export function App() {
         {view === 'schedule' ? <ScheduleView key={activeId} /> : null}
         {view === 'org' ? <OrgView key={activeId} /> : null}
         {view === 'setup' ? <SetupView key={activeId} /> : null}
+        </ImpactProvider>
       </main>
       </div>
     </div>

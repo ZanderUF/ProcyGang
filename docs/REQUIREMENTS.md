@@ -1,4 +1,4 @@
-# ProcyGang — Base Requirements (Draft 0.5)
+# ProcyGang — Base Requirements (Draft 0.6)
 
 Status: draft for discussion. Items marked **[ASSUMPTION]** are guesses made to
 keep the draft moving; the open questions in section 9 list the ones that most
@@ -124,6 +124,10 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | FR-A12 | Define the organization structure as groups, reporting lines, and membership, starting from a preset: product-based team, functional hierarchy, matrix, or hybrid. | M |
 | FR-A14 | Define milestones on a project. "First prototype" exists by default on any project with a hardware deliverable. | M |
 | FR-A13 | Every tunable value is visible and editable in the UI with a sensible default, so a scenario runs before it is fully customized. | M |
+| FR-A15 | Inputs come in two tiers: the few most people change are shown, the rest sit behind "More settings". An input that differs from its default is marked as changed and can be reset; a view can be narrowed to the changed inputs only. | M |
+| FR-A16 | Each kind of input has its own field: chance, share, duration, effort, money, count, factor, distribution, choice. Units and limits are part of the field. | M |
+| FR-A17 | A process can also be edited as text, one stage per line, and exported as a Mermaid flowchart. | S |
+| FR-A18 | From any list that names an input (validation problems, sensitivity ranking, setup differences), one action opens that input in its editor with the right stage, person, or row selected. | S |
 
 ### 5.1a Organization structure effects
 
@@ -179,7 +183,10 @@ The simple model uses four effects, each with a tunable strength.
 | FR-V6 | Scrub back through a finished run and replay it. | S |
 | FR-V8 | Distribution view for a batch: histogram and percentiles (P10/P50/P80/P90) for duration, cost, and rework. | M |
 | FR-V9 | Probability of meeting the scenario's target date and budget. | M |
-| FR-V10 | Sensitivity view: which inputs most drive the spread in outcomes. | C |
+| FR-V10 | Sensitivity view: rank the inputs by how much a small change in each moves the score ("What matters most"), and mark the high-impact inputs where they are edited. A ranking made before the last edit is shown as out of date. | S |
+| FR-V11 | Dashboard: score, objectives, what matters most, comparison of variants, time and team summaries, and validation checks on one page. | M |
+| FR-V12 | Schedule view: deliverables and people on a calendar of working days for one run. | S |
+| FR-V13 | Navigation by a sidebar of views and scenarios that collapses to icons; light and dark themes. | S |
 | FR-V7 | Explain a delay: for a late item, show the chain of waits that caused it. | C |
 
 ### 5.5 Experiments and comparison
@@ -188,7 +195,7 @@ The simple model uses four effects, each with a tunable strength.
 |---|---|---|
 | FR-E1 | Create a variant of a scenario that changes team, process, or both, keeping the project fixed. | M |
 | FR-E2 | Compare two or more runs or batches side by side on the FR-V4 metrics, overlaying their distributions. | M |
-| FR-E3 | Show what differs between two scenario variants. | S |
+| FR-E3 | Show what differs between two scenario variants ("Setup differences"): by area, with a way to the editor and a way to copy a value across; all variants side by side when there are three or more. | S |
 | FR-E4 | Export run results (CSV/JSON) and a shareable summary report. | S |
 
 ### 5.6 Scoring
@@ -297,10 +304,12 @@ If offline use or an installed app becomes important later, the same web client
 can be wrapped (Tauri or Electron) or made installable as a PWA. Keeping the
 simulation engine a UI-independent library (NFR-5) keeps that option open.
 
-## 7a. Visual style (proposed)
+## 7a. Visual style (decided)
 
-**Recommendation: a clean, abstract 2D "flow map"**, not an isometric world
-with characters.
+**Decided: a clean, abstract 2D "flow map"**, not an isometric world
+with characters. The user approved the flow-map style; it was later extended
+with layout patterns from Homarr (dashboard tiles), Dayflow Scheduler
+(schedule), SingularityApp (sidebar) and Mermaid Design (process diagrams).
 
 - Stages are stations, work items are tokens that travel between them, and
   queues pile up visibly where work waits. The reference points are the
@@ -352,11 +361,11 @@ Decided
 | Personnel configuration | The organization of engineering work: product team, functional hierarchy, matrix, hybrid. |
 | Real project data | Wanted: past and related project data should inform inputs. The import process is deferred and needs approval before it is built. |
 | Key scoring objective | Time to first prototype, alongside finish date, cost, quality, and team overload. |
+| Visual style | The flow-map style of section 7a, approved by the user; later extended with layout patterns from Homarr, Dayflow Scheduler, SingularityApp and Mermaid Design. |
 
 Still open
 
-1. **Visual style.** Accept the flow-map proposal in section 7a, or aim for
-   something more illustrated?
+1. **Visual style.** Decided: see the table above and section 7a.
 2. **Hosting.** Public cloud or inside a corporate network. To be determined;
    NFR-9 keeps both possible.
 3. **Multiple organizations.** One company's internal tool, or multi-tenant?

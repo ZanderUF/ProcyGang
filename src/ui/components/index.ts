@@ -6,9 +6,18 @@ export { DistributionField, DistributionShape } from './DistributionField';
 export { InputField } from './InputField';
 export type { InputFieldProps } from './InputField';
 export { InputsProvider, useInputs, useFold, MoreButton, Input, MoreSettings, ChangedCount, ChangedFilter, Switch, isFilteredOut } from './Inputs';
-export type { Fold, InputsValue, InputsProviderProps, InputProps, MoreSettingsProps, ChangedFilterProps, SwitchProps } from './Inputs';
-export { ImpactContext, useImpact } from './ImpactContext';
-export type { ImpactInfo, ImpactLookup } from './ImpactContext';
+export type { Fold, FocusRequest, InputsValue, InputsProviderProps, InputProps, MoreSettingsProps, ChangedFilterProps, SwitchProps } from './Inputs';
+export {
+  ImpactContext,
+  ImpactGlyph,
+  STALE_IMPACT_TEXT,
+  highImpactText,
+  summariseImpact,
+  useEntityImpact,
+  useImpact,
+  useImpactSummary,
+} from './ImpactContext';
+export type { ImpactInfo, ImpactLookup, ImpactState, ImpactSummary } from './ImpactContext';
 export { buildCatalog, entityItems, tierPaths, countChanged, countChangedWhere, changedText, sameInputValue } from './catalog';
 export type { Catalog, CatalogItem } from './catalog';
 export {

@@ -6,7 +6,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Scenario } from '../../engine';
 import { INPUT_GROUP_LABELS, validateScenario } from '../../model';
-import type { InputDef, InputGroup, SensitivityLevel } from '../../model';
+import type { InputGroup, SensitivityLevel } from '../../model';
 import { formatDuration, formatInt } from '../results/format';
 import { useAppStore } from '../store';
 import { isRankingStale, useSensitivityStore } from './sensitivityStore';
@@ -60,7 +60,7 @@ interface TableProps {
   compact: boolean;
   /** Number the rows from 1 (the ranked part of the list). */
   ranked: boolean;
-  onEdit: (where: InputDef['where']) => void;
+  onEdit: (path: string) => void;
   onShowGroup: (group: InputGroup) => void;
 }
 
@@ -118,8 +118,8 @@ function MatterTable({ caption, level, rows, scale, compact, ranked, onEdit, onS
                   <button
                     type="button"
                     className="btn btn-small"
-                    title={`Opens ${editPlace(row.edit)}`}
-                    onClick={() => row.edit && onEdit(row.edit)}
+                    title={`Opens it in ${editPlace(row.edit)}`}
+                    onClick={() => row.editPath !== null && onEdit(row.editPath)}
                   >
                     Edit<span className="sr-only"> {row.label}, {row.sub}: opens {editPlace(row.edit)}</span>
                   </button>
@@ -260,8 +260,7 @@ interface WhatMattersProps {
 
 export function WhatMatters({ scenario, compact = false, onLeave }: WhatMattersProps) {
   const { entry, stale, error, running } = useRanking(scenario);
-  const setView = useAppStore((s) => s.setView);
-  const setSetupTab = useAppStore((s) => s.setSetupTab);
+  const focusInput = useAppStore((s) => s.focusInput);
   const [level, setLevel] = useState<SensitivityLevel>('inputs');
   const [filter, setFilter] = useState<ListFilter>(NO_FILTER);
   const [showAll, setShowAll] = useState(false);
@@ -274,10 +273,9 @@ export function WhatMatters({ scenario, compact = false, onLeave }: WhatMattersP
     [entry, shownLevel, compact, filter],
   );
 
-  const edit = (where: InputDef['where']) => {
+  const edit = (path: string) => {
     onLeave?.();
-    if (where.view === 'setup' && where.tab) setSetupTab(where.tab);
-    setView(where.view);
+    focusInput(path);
   };
   const showGroup = (group: InputGroup) => {
     setFilter((f) => ({ ...f, group }));
@@ -438,8 +436,7 @@ export function WhatMatters({ scenario, compact = false, onLeave }: WhatMattersP
                 : ''}
               {shownLevel !== 'inputs'
                 ? ' A combined figure adds up the clear inputs of the row, each at its worse and at its better nudge.'
-                : ''}{' '}
-              Edit opens the section where the input lives; it does not pick the item for you.
+                : ''}
             </p>
           ) : null}
         </>

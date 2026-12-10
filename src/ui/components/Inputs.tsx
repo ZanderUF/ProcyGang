@@ -17,6 +17,7 @@ import type { ReactNode } from 'react';
 import type { Scenario } from '../../engine/types';
 import { setInput } from '../../model';
 import type { ValidationIssue } from '../../model';
+import { STALE_IMPACT_TEXT, highImpactText, useImpactSummary } from './ImpactContext';
 import { InputField } from './InputField';
 import type { InputFieldProps } from './InputField';
 import { buildCatalog, changedText, countChanged } from './catalog';
@@ -34,6 +35,14 @@ export interface InputsValue {
   showAll: boolean;
   /** "Only changed": inputs that are at their default are hidden. */
   onlyChanged: boolean;
+  /** The input the app is jumping to (`focusInput` of the store): a "More settings" that holds it opens. */
+  focus: FocusRequest | null;
+}
+
+/** A request to bring one input into view. `seq` changes with every request, also for the same path. */
+export interface FocusRequest {
+  path: string;
+  seq: number;
 }
 
 const InputsContext = createContext<InputsValue | null>(null);
@@ -44,10 +53,11 @@ export interface InputsProviderProps {
   update: Update;
   showAll?: boolean;
   onlyChanged?: boolean;
+  focus?: FocusRequest | null;
   children: ReactNode;
 }
 
-export function InputsProvider({ scenario, issues, update, showAll, onlyChanged, children }: InputsProviderProps) {
+export function InputsProvider({ scenario, issues, update, showAll, onlyChanged, focus, children }: InputsProviderProps) {
   const catalog = useMemo(() => buildCatalog(scenario, issues), [scenario, issues]);
   const value = useMemo<InputsValue>(
     () => ({
@@ -56,10 +66,11 @@ export function InputsProvider({ scenario, issues, update, showAll, onlyChanged,
       write: (path, v, key) => update((s) => setInput(s, path, v), key),
       showAll: showAll ?? false,
       onlyChanged: onlyChanged ?? false,
+      focus: focus ?? null,
     }),
     // `update` is a new function on every render of its owner; it always edits the active scenario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scenario, catalog, showAll, onlyChanged],
+    [scenario, catalog, showAll, onlyChanged, focus],
   );
   return <InputsContext.Provider value={value}>{children}</InputsContext.Provider>;
 }
@@ -139,6 +150,9 @@ export interface Fold {
   changed: number;
   /** Whether one of them has a validation problem. */
   problem: boolean;
+  /** How many of them are high impact in the ranking, and whether that ranking is out of date. */
+  impact: number;
+  impactStale: boolean;
   open: boolean;
   /** Open because of "Show all settings" or a validation problem: the button cannot close it. */
   forced: 'showAll' | 'problem' | null;
@@ -150,11 +164,12 @@ export interface Fold {
 /**
  * The state of one "More settings": closed to start with, opened by its
  * button, by "Show all settings", by a validation problem in one of the
- * inputs, and when one of them becomes changed while it is on screen (an
- * undo, a reset elsewhere).
+ * inputs, when one of them becomes changed while it is on screen (an
+ * undo, a reset elsewhere), and when the app jumps to one of them.
  */
 export function useFold(paths: readonly string[], extra = 0): Fold {
-  const { catalog, showAll } = useInputs();
+  const { catalog, showAll, focus } = useInputs();
+  const impact = useImpactSummary(paths);
   const id = useId();
   const items = paths.flatMap((p) => catalog.get(p) ?? []);
   const changed = items.filter((i) => i.changed).length;
@@ -165,21 +180,39 @@ export function useFold(paths: readonly string[], extra = 0): Fold {
     if (changed > before.current) setChoice(true);
     before.current = changed;
   }, [changed]);
+  // Jumping to an input inside opens the fold; it then stays open like one the user opened.
+  const focusSeq = focus && paths.includes(focus.path) ? focus.seq : null;
+  useEffect(() => {
+    if (focusSeq !== null) setChoice(true);
+  }, [focusSeq]);
   const forced = showAll ? 'showAll' : problem ? 'problem' : null;
-  const open = forced !== null || choice;
-  return { total: items.length + extra, changed, problem, open, forced, id, toggle: () => setChoice(!open) };
+  const open = forced !== null || choice || focusSeq !== null;
+  return {
+    total: items.length + extra,
+    changed,
+    problem,
+    impact: impact.high,
+    impactStale: impact.stale,
+    open,
+    forced,
+    id,
+    toggle: () => setChoice(!open),
+  };
 }
 
 /** The button of a "More settings": "More settings (5) ● 2 changed". */
 export function MoreButton({ fold, of, noun = 'settings' }: { fold: Fold; of?: string | undefined; noun?: string }) {
   const { open, forced, total, changed } = fold;
+  // A closed fold says when it hides an input that moves the score.
+  const impact = open ? 0 : fold.impact;
+  const impactWords = impact > 0 ? `${highImpactText(impact)}${fold.impactStale ? ` (${STALE_IMPACT_TEXT})` : ''}` : '';
   return (
     <button
       type="button"
       className="more-btn"
       aria-expanded={open}
       aria-controls={fold.id}
-      aria-label={`${open ? 'Fewer' : 'More'} ${noun}${of ? ` of ${of}` : ''} (${total})${changed > 0 ? `, ${changedText(changed)}` : ''}`}
+      aria-label={`${open ? 'Fewer' : 'More'} ${noun}${of ? ` of ${of}` : ''} (${total})${changed > 0 ? `, ${changedText(changed)}` : ''}${impactWords ? `, ${impactWords}` : ''}`}
       aria-disabled={forced ? true : undefined}
       title={
         forced === 'showAll'
@@ -199,6 +232,12 @@ export function MoreButton({ fold, of, noun = 'settings' }: { fold: Fold; of?: s
         <span className="chg chg-count">
           <span className="chg-dot" aria-hidden="true" />
           {changedText(changed)}
+        </span>
+      ) : null}
+      {impact > 0 ? (
+        <span className="more-impact" data-stale={fold.impactStale ? 'true' : undefined} title={impactWords}>
+          <span aria-hidden="true">· ▲ </span>
+          {highImpactText(impact)}
         </span>
       ) : null}
     </button>

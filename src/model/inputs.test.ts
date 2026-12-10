@@ -277,7 +277,7 @@ describe('defaults', () => {
   it('equal what a newly added stage gets, of every kind', () => {
     const added = addStage(s, 'hw-board', 'electrical');
     const base = `processes.hw-board.stages.${added.id}`;
-    expectFresh(added.scenario, base, ['kind', 'effort', 'defectProb', 'reworkEffortFactor', 'materialCost', 'wipLimit']);
+    expectFresh(added.scenario, base, ['effort', 'defectProb', 'reworkEffortFactor', 'materialCost', 'wipLimit']);
     const review = setInput(added.scenario, `${base}.kind`, 'review');
     expect(defaultsOf(review, base)).toMatchObject({ catchProb: 0.5 });
     expect(getInput(review, `${base}.catchProb`)).toBe(0.5);
@@ -314,6 +314,26 @@ describe('defaults', () => {
       }
     }
     expect(isChanged(s, find(s, 'scorecard.percentile'))).toBe(false);
+  });
+
+  it('there is none for choices that say what a thing is: no stage shows as changed for its kind', () => {
+    for (const def of listInputs(s)) {
+      const structural =
+        (def.group === 'stage' && (def.field === 'kind' || def.field === 'skill')) ||
+        (def.group === 'person' && def.field === 'skill') ||
+        (def.group === 'group' && def.field === 'kind') ||
+        (def.group === 'process' && def.field === 'kind') ||
+        (def.group === 'deliverable' && def.field === 'type') ||
+        (def.group === 'scorecard' && def.field === 'metric');
+      if (!structural) continue;
+      expect(defaultValue(s, def), def.path).toBeUndefined();
+      expect(isChanged(s, def), def.path).toBe(false);
+    }
+    // The sample has review, test, gate and wait stages: none of them is "changed" for that.
+    const kinds = listInputs(s).filter((d) => d.group === 'stage' && d.field === 'kind');
+    expect(new Set(kinds.map((d) => getInput(s, d.path))).size).toBeGreaterThan(1);
+    const gate = setInput(s, 'processes.hw-board.stages.hw-review.kind', 'gate');
+    expect(isChanged(gate, find(gate, 'processes.hw-board.stages.hw-review.kind'))).toBe(false);
   });
 
   it('there is none for names, references and project values', () => {

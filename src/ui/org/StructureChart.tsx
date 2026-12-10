@@ -2,8 +2,10 @@ import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { hasTwoLeads } from '../../engine/org';
 import type { Group, Organization, Person } from '../../engine/types';
+import { ImpactGlyph, STALE_IMPACT_TEXT, highImpactText, useEntityImpact } from '../components';
+import type { OrgSelection } from '../focusTarget';
 
-export type Selection = { kind: 'person'; id: string } | { kind: 'group'; id: string } | null;
+export type Selection = OrgSelection;
 
 export interface ChartProps {
   org: Organization;
@@ -26,6 +28,7 @@ function PersonPill({ person, props }: { person: Person; props: ChartProps }) {
   const two = hasTwoLeads(person);
   const selected = props.selection?.kind === 'person' && props.selection.id === person.id;
   const notes = [two ? 'two leads' : null, person.shared ? 'shared' : null].filter(Boolean).join(', ');
+  const impact = useEntityImpact(`org.people.${person.id}`);
   return (
     <button
       type="button"
@@ -33,7 +36,9 @@ function PersonPill({ person, props }: { person: Person; props: ChartProps }) {
       data-person={person.id}
       className={`pill${two ? ' pill-two' : ''}${props.dragId === person.id ? ' pill-dragging' : ''}`}
       aria-pressed={selected}
-      aria-label={`${person.name}, ${pct(person.allocation)} allocation${notes ? `, ${notes}` : ''}`}
+      aria-label={`${person.name}, ${pct(person.allocation)} allocation${notes ? `, ${notes}` : ''}${
+        impact.high > 0 ? `, ${highImpactText(impact.high)}${impact.stale ? ` (${STALE_IMPACT_TEXT})` : ''}` : ''
+      }`}
       title={`${person.name}: ${pct(person.allocation)} of their time${two ? ', two leads (dashed outline)' : ''}${person.shared ? ', shared specialist' : ''}. Drag to move, or select and use “Move to…”.`}
       onClick={() => props.onSelect({ kind: 'person', id: person.id })}
       onDragStart={(e) => {
@@ -45,6 +50,7 @@ function PersonPill({ person, props }: { person: Person; props: ChartProps }) {
     >
       <span className="pill-line">
         <span className="pill-name">{person.name}</span> <b>{pct(person.allocation)}</b>
+        <ImpactGlyph summary={impact} className="pill-impact" />
       </span>
       {person.shared ? <small>shared</small> : null}
     </button>

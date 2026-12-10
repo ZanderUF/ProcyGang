@@ -88,6 +88,12 @@ export interface SetupRow {
   changesRuns: boolean;
   /** Where the input is edited; null when there is no single place. */
   where: SetupWhere | null;
+  /**
+   * What `focusInput` is given to land on it: the path of the input, or of
+   * the person, process or other thing the row is about. Absent when the row
+   * is about a place only (the structure preset, several things at once).
+   */
+  focus?: string;
   /** Edits that give this variant the other one's value. Empty when it cannot be copied. */
   edits: CopyEdit[];
   /** People, entities or settings the row stands for (1 unless rows were folded together). */
@@ -301,6 +307,7 @@ function orderRows(a: Scenario, b: Scenario): SetupRow[] {
       delta: null,
       changesRuns: true,
       where: { view: 'setup', tab: 'processes' },
+      focus: `processes.${pa.id}`,
       edits: [],
       count: 1,
     });
@@ -370,6 +377,7 @@ function movedRows(a: Scenario, b: Scenario, moved: Moved[], withCopy: boolean, 
       delta: null,
       changesRuns: true,
       where: { view: 'org' },
+      focus: `org.people.${first.entityId}.groupId`,
       edits,
       count: list.length,
     });
@@ -378,7 +386,8 @@ function movedRows(a: Scenario, b: Scenario, moved: Moved[], withCopy: boolean, 
 }
 
 /** Entities only one side has: one row each, or one row per kind and side when there are several. */
-function onlyInRows(only: OnlyIn[], fold: boolean): SetupRow[] {
+function onlyInRows(active: Scenario, only: OnlyIn[], fold: boolean): SetupRow[] {
+  let defs: InputDef[] | null = null;
   const buckets = new Map<string, OnlyIn[]>();
   for (const o of only) {
     const key = `${o.group}:${o.onlyIn}${fold ? '' : `:${o.entityId}`}`;
@@ -394,6 +403,12 @@ function onlyInRows(only: OnlyIn[], fold: boolean): SetupRow[] {
     const inA = first.onlyIn === 'a';
     const labels = list.map((o) => o.entityLabel);
     const present = list.length === 1 ? 'Exists' : names(labels, 6);
+    // One thing that this variant has can be opened; one it lacks has nowhere to land.
+    let focus: string | undefined;
+    if (inA && list.length === 1) {
+      defs ??= listInputs(active);
+      focus = defs.find((d) => d.group === first.group && d.where.entityId === first.entityId)?.entityPath;
+    }
     rows.push({
       key: `only:${first.onlyIn}:${first.group}:${list.map((o) => o.entityId).join('+')}`,
       area: AREA_OF_GROUP[first.group],
@@ -406,6 +421,7 @@ function onlyInRows(only: OnlyIn[], fold: boolean): SetupRow[] {
       // An objective only changes the score; everything else that exists on one side only changes the runs.
       changesRuns: first.group !== 'scorecard',
       where: WHERE_OF_GROUP[first.group],
+      ...(focus !== undefined ? { focus } : {}),
       edits: [],
       count: list.length,
     });
@@ -467,12 +483,13 @@ export function buildSetupDiff(active: Scenario, other: Scenario, options?: Setu
         delta: formatSetupDelta(d.def, d.a, d.b),
         changesRuns: d.def.affectsSimulation,
         where: whereOf(d.def),
+        focus: path,
         edits: copyable ? [{ path, value: d.b }] : [],
         count: 1,
       });
     }
   }
-  rows.push(...movedRows(active, other, moved, withCopy, fold), ...onlyInRows(only, fold), ...orderRows(active, other));
+  rows.push(...movedRows(active, other, moved, withCopy, fold), ...onlyInRows(active, only, fold), ...orderRows(active, other));
 
   if (preset) {
     preset.changesRuns = rows.some(

@@ -315,3 +315,6 @@
 .side-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .side-effects { gap: 14px; }
 .side-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* A person whose inputs rank in the top 10 of the sensitivity ranking. */
+.pill-impact { align-self: center; }

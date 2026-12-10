@@ -396,3 +396,41 @@
 .switch[aria-checked='true'] .switch-track { background: var(--ink); border-color: var(--ink); justify-content: flex-end; }
 .switch[aria-checked='true'] .switch-thumb { background: var(--on-ink); }
 .switch-state { font: 500 11px/16px var(--font-mono); color: var(--muted); }
+
+/* Under a control that carries its own label (a distribution, a checkbox) the mark keeps its own width. */
+.inp > .impact { align-self: flex-start; }
+
+/* A ranking made before the last edit: the marks stay, dimmed (dashed, muted). */
+.impact[data-stale='true'] { border-style: dashed; border-color: var(--line); color: var(--muted); font-weight: 500; }
+
+/* Impact on something that summarises inputs (a stage, a person, a table row): a triangle. The changed marker is a dot. */
+.impact-glyph { flex: 0 0 auto; color: var(--ink); font: 600 9px/12px var(--font-sans); }
+.impact-glyph[data-stale='true'] { color: var(--line); }
+.more-impact { font: 600 11px/16px var(--font-sans); color: var(--ink); white-space: nowrap; }
+.more-impact[data-stale='true'] { color: var(--muted); font-weight: 500; }
+
+/* What the marks mean, where they first appear. */
+.marks-legend { display: flex; flex-direction: column; gap: 3px; font: 400 11px/15px var(--font-sans); color: var(--muted); }
+.marks-legend > span { display: flex; align-items: baseline; gap: 6px; }
+.marks-legend .chg-dot { align-self: center; }
+.marks-legend .impact-glyph { width: 7px; text-align: center; }
+.legend-link { padding: 0; border: 0; background: none; color: var(--sw); font: 500 11px/15px var(--font-sans); text-align: left; text-decoration: underline; }
+.legend-link:hover { color: var(--sw-text); }
+.marks-legend-row { flex-wrap: wrap; }
+
+/* The field the app has just jumped to (focusInput): a ring that fades after about 1.5 s. */
+.inp[data-flash='true'] {
+  border-radius: 6px;
+  outline: 2px solid var(--select);
+  outline-offset: 4px;
+  background: var(--select-tint);
+  animation: inp-flash 1.5s ease-out forwards;
+}
+@keyframes inp-flash {
+  0%, 60% { outline-color: var(--select); background: var(--select-tint); }
+  100% { outline-color: transparent; background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No fade: the ring is simply there until it is taken away. */
+  .inp[data-flash='true'] { animation: none; }
+}

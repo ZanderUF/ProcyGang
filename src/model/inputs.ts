@@ -65,7 +65,6 @@ import {
   DEFAULT_PERSON,
   DEFAULT_RULES,
   DEFAULT_SCORE_PERCENTILE,
-  DEFAULT_STAGE_KIND,
   FALLBACK_SKILL,
   defaultEffort,
   defaultLeadTime,
@@ -1314,8 +1313,12 @@ export function setInput(
  * The value a newly added entity of that kind gets in the editors (see
  * `defaults.ts`); for organization effects, rules and the score percentile,
  * the starter scenario's value. Undefined when there is no meaningful
- * default: names, references to other entities, and values that belong to
- * one project (target day, budget, seed, most objective targets).
+ * default: names, references to other entities, values that belong to one
+ * project (target day, budget, seed, most objective targets), and choices
+ * that say what a thing is rather than how strong it is (the kind of a
+ * stage, a group or a process, a skill, a deliverable's type, the metric of
+ * an objective). The "default" of such a choice would only be the option a
+ * new one starts on, and every other choice would show as "changed".
  */
 export function defaultValue(scenario: Scenario, def: InputDef): unknown | undefined {
   switch (def.group) {
@@ -1325,8 +1328,7 @@ export function defaultValue(scenario: Scenario, def: InputDef): unknown | undef
       return undefined;
     case 'stage':
       switch (def.field) {
-        case 'kind':
-          return DEFAULT_STAGE_KIND;
+        // No default for the kind: what a stage is is a choice of structure, not a value that was tuned.
         case 'effort':
           return defaultEffort();
         case 'leadTime':

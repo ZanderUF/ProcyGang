@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ValidationIssue } from '../../model';
 import { validateScenario } from '../../model';
 import { ChangedFilter, InputsProvider, Switch, countChangedWhere, useInputs } from '../components';
+import { MarksLegend } from '../sensitivity/ImpactProvider';
 import { usePrefs } from '../shell/prefs';
 import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { DeliverablesEditor } from './DeliverablesEditor';
@@ -41,13 +42,18 @@ function TabChanged({ tab, onlyChanged, onOnlyChanged }: { tab: SetupTab; onlyCh
 export function SetupView() {
   const scenario = useActiveScenario();
   const update = useUpdateActive();
-  const setView = useAppStore((s) => s.setView);
   // The open section lives in the app store, so other views can open Setup
   // where a problem is. After an import the store puts it on Import / export.
   const tab = useAppStore((s) => s.setupTab);
   const setTab = useAppStore((s) => s.setSetupTab);
-  const [processId, setProcessId] = useState<string | null>(null);
-  const [stageId, setStageId] = useState<string | null>(null);
+  // The open process and stage live there too, so a jump to an input can open them.
+  const selection = useAppStore((s) => s.setupSelection);
+  const setProcessId = useAppStore((s) => s.selectProcess);
+  const setStageId = useAppStore((s) => s.selectStage);
+  const focusInput = useAppStore((s) => s.focusInput);
+  const focus = useAppStore((s) => s.focus);
+  const processId = selection?.scenarioId === scenario.id ? selection.processId : null;
+  const stageId = selection?.scenarioId === scenario.id ? selection.stageId : null;
   const [processMode, setProcessMode] = useState<ProcessMode>('form');
   // The text editor needs the width of the Checks panel; it is folded away there until asked for.
   const [checksInText, setChecksInText] = useState(false);
@@ -55,6 +61,14 @@ export function SetupView() {
   const showAll = usePrefs((s) => s.showAllSettings) ?? false;
   const setShowAll = usePrefs((s) => s.setShowAllSettings);
   const [onlyChanged, setOnlyChanged] = useState(false);
+
+  // A jump to an input shows its field whatever was filtered or folded away.
+  const focusSeq = focus?.seq;
+  useEffect(() => {
+    if (focusSeq === undefined) return;
+    setOnlyChanged(false);
+    setProcessMode('form');
+  }, [focusSeq]);
 
   const issues = useMemo(() => validateScenario(scenario), [scenario]);
   const errors = issues.filter((i) => i.level === 'error');
@@ -71,18 +85,9 @@ export function SetupView() {
     { id: 'io', label: 'Import / export' },
   ];
 
+  /** To the input the issue is about, or as near as its path gets: the stage, the section. */
   const goTo = (issue: ValidationIssue) => {
-    const where = locate(issue.path);
-    if (!where) return;
-    if (where.tab === 'org') {
-      setView('org');
-      return;
-    }
-    setTab(where.tab);
-    if (where.processId) {
-      setProcessId(where.processId);
-      setStageId(where.stageId ?? null);
-    }
+    if (issue.path !== undefined) focusInput(issue.path);
   };
 
   const props = { scenario, issues, update };
@@ -103,7 +108,7 @@ export function SetupView() {
   };
 
   return (
-    <InputsProvider scenario={scenario} issues={issues} update={update} showAll={showAll} onlyChanged={onlyChanged}>
+    <InputsProvider scenario={scenario} issues={issues} update={update} showAll={showAll} onlyChanged={onlyChanged} focus={focus}>
     <div className="setup">
       <nav className="setup-nav" aria-label="Setup sections">
         <h2 className="section-title">Setup</h2>
@@ -134,6 +139,7 @@ export function SetupView() {
             onChange={setShowAll}
             hint="Opens every “More settings” in Setup and in the Organization view"
           />
+          <MarksLegend />
         </div>
       </nav>
 

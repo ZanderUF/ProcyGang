@@ -50,6 +50,8 @@ export interface MatterRow {
   moved: string;
   /** Where to edit it; null for a row with no single place. */
   edit: InputDef['where'] | null;
+  /** What `focusInput` is given for it: the input's path, or for an item its largest input. */
+  editPath: string | null;
   /** For a group row: the group to list the inputs of. */
   group: InputGroup | null;
   clear: boolean;
@@ -142,6 +144,7 @@ function inputRow(input: InputSensitivity): MatterRow {
     raising: raisingText(input),
     moved: movedText(input),
     edit: input.def.where,
+    editPath: input.def.path,
     group: null,
     clear: input.clear,
   };
@@ -162,6 +165,7 @@ function rollupRow(row: SensitivityRollup, level: SensitivityLevel): MatterRow {
       ? `${level === 'groups' ? `${row.top.def.entityLabel}: ` : ''}${row.top.def.label} (${points(row.top.swing)})`
       : '',
     edit: level === 'items' && first ? first.def.where : null,
+    editPath: level === 'items' && first ? (row.top ?? first).def.path : null,
     group: level === 'groups' ? row.group : null,
     clear: row.clearCount > 0,
   };

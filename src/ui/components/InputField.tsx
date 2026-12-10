@@ -25,7 +25,7 @@ import type { Distribution } from '../../engine/types';
 import { formatInputValue } from '../../model';
 import type { InputDef, InputOption } from '../../model';
 import { DistributionField } from './DistributionField';
-import { useImpact } from './ImpactContext';
+import { STALE_IMPACT_TEXT, useImpact } from './ImpactContext';
 import type { ImpactInfo } from './ImpactContext';
 import { formatNumber } from './distribution';
 import {
@@ -200,13 +200,18 @@ function ChangedMark({ def, label, fallback, onReset }: { def: InputDef; label: 
 
 function ImpactMark({ info }: { info: ImpactInfo }) {
   const high = info.rank <= HIGH_IMPACT_RANKS;
+  const stale = info.stale === true;
   return (
     <span
       className={high ? 'impact' : 'impact impact-low'}
-      title={`Ranked ${info.rank} of the inputs by how much it moves the score (swing ${formatNumber(info.swing, 1)})`}
+      data-stale={stale ? 'true' : undefined}
+      title={`Ranked ${info.rank} of the inputs by how much it moves the score (swing ${formatNumber(info.swing, 1)})${
+        stale ? `. This is ${STALE_IMPACT_TEXT}: the scenario has changed since` : ''
+      }`}
     >
       {high ? <span aria-hidden="true">▲ </span> : null}
       {impactText(info.rank)}
+      {stale ? <span className="sr-only">, {STALE_IMPACT_TEXT}</span> : null}
     </span>
   );
 }
@@ -457,7 +462,7 @@ export function InputField(props: InputFieldProps) {
       {...(custom ? { role: 'group', 'aria-label': label } : {})}
     >
       {!ownLabel ? (
-        <div className={hideLabel && !impact ? 'inp-head inp-head-bare' : 'inp-head'}>
+        <div className={hideLabel ? 'inp-head inp-head-bare' : 'inp-head'}>
           {custom ? (
             <span className={hideLabel ? 'sr-only' : 'field-label'}>{label}</span>
           ) : (
@@ -465,7 +470,7 @@ export function InputField(props: InputFieldProps) {
               {label}
             </label>
           )}
-          {impact ? <ImpactMark info={impact} /> : null}
+          {impact && !hideLabel ? <ImpactMark info={impact} /> : null}
         </div>
       ) : null}
       {after ? (
@@ -476,7 +481,8 @@ export function InputField(props: InputFieldProps) {
       ) : (
         control
       )}
-      {ownLabel && impact ? <ImpactMark info={impact} /> : null}
+      {/* Without a visible label line (a table cell, a control with its own label) the mark goes under the control, so cells stay aligned. */}
+      {(ownLabel || hideLabel) && impact ? <ImpactMark info={impact} /> : null}
       {hint ? <div className="field-hint">{hint}</div> : null}
       {note ? (
         <div className="field-note" role="status">
