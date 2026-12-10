@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ProcessFlow, Stage, StageKind } from '../../engine/types';
-import { MAX_MATERIAL_COST } from '../../model';
+import { FALLBACK_SKILL, MAX_MATERIAL_COST, defaultEffort, defaultLeadTime } from '../../model';
 import { DistributionField, NumberField, SelectField, TextField } from '../components';
 import { moveStage, patchStage, removeStage, setStageKind } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
@@ -42,7 +42,7 @@ export function usePicking(): [string | null, (id: string | null) => void] {
 /** The skills people in the organization have, and the one a new stage gets. */
 export function orgSkills(scenario: EditorProps['scenario']): { skills: string[]; defaultSkill: string } {
   const skills = [...new Set(scenario.org.people.map((p) => p.skill))];
-  return { skills, defaultSkill: skills[0] ?? 'electrical' };
+  return { skills, defaultSkill: skills[0] ?? FALLBACK_SKILL };
 }
 
 export interface StageFormProps extends EditorProps {
@@ -173,7 +173,7 @@ export function StageForm({ scenario, issues, update, proc, stage, onSelectStage
               <button
                 type="button"
                 className="btn btn-small"
-                onClick={() => set({ effort: { kind: 'triangular', min: 1, mode: 2, max: 4 } })}
+                onClick={() => set({ effort: defaultEffort() })}
               >
                 Set an effort
               </button>
@@ -194,7 +194,7 @@ export function StageForm({ scenario, issues, update, proc, stage, onSelectStage
               <button
                 type="button"
                 className="btn btn-small"
-                onClick={() => set({ leadTime: { kind: 'lognormal', median: 10, sigma: 0.3 } })}
+                onClick={() => set({ leadTime: defaultLeadTime() })}
               >
                 Set a lead time
               </button>

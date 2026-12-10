@@ -12,7 +12,19 @@ import type {
   Stage,
   StageKind,
 } from '../../engine/types';
-import { markManual, newId, sameProcess } from '../../model';
+import {
+  clearStageRefs,
+  DEFAULT_DEFECT_PROB,
+  DEFAULT_DELIVERABLE_SIZE,
+  DEFAULT_OBJECTIVE_WEIGHT,
+  DEFAULT_STAGE_KIND,
+  defaultEffort,
+  defaultObjectiveWorst,
+  markManual,
+  newId,
+  sameProcess,
+  stageKindPatch,
+} from '../../model';
 
 /**
  * Every edit here returns its argument unchanged (the same object) when it
@@ -91,42 +103,6 @@ export function patchDeliverable(s: Scenario, id: string, patch: Partial<Omit<De
   return manual(next, `deliverables.${id}`, changedKeys(current, patch));
 }
 
-/** Stage references that point into a deliverable's process, cleared when that process changes. */
-function clearStageRefs(s: Scenario, deliverableId: string, keep: (stageId: string) => boolean): Scenario {
-  const ok = (id: string | undefined) => (id !== undefined && keep(id) ? id : undefined);
-  const strip = <T extends object>(o: T): T => {
-    const copy = { ...o };
-    for (const k of Object.keys(copy) as (keyof T)[]) if (copy[k] === undefined) delete copy[k];
-    return copy;
-  };
-  const deliverables = s.project.deliverables.map((d) => {
-    let touched = false;
-    const dependsOn = d.dependsOn.map((dep) => {
-      const upstreamStageId = dep.deliverableId === deliverableId ? ok(dep.upstreamStageId) : dep.upstreamStageId;
-      const blockedStageId = d.id === deliverableId ? ok(dep.blockedStageId) : dep.blockedStageId;
-      if (upstreamStageId === dep.upstreamStageId && blockedStageId === dep.blockedStageId) return dep;
-      touched = true;
-      return strip({ ...dep, upstreamStageId, blockedStageId });
-    });
-    return touched ? { ...d, dependsOn } : d;
-  });
-  const milestones = s.project.milestones.map((m) => {
-    let touched = false;
-    const conditions = m.conditions.map((c) => {
-      if (c.deliverableId !== deliverableId || ok(c.stageId) === c.stageId) return c;
-      touched = true;
-      return strip({ ...c, stageId: undefined });
-    });
-    return touched ? { ...m, conditions } : m;
-  });
-  if (deliverables.every((d, i) => d === s.project.deliverables[i])) {
-    if (milestones.every((m, i) => m === s.project.milestones[i])) return s;
-    return patchProject(s, { milestones });
-  }
-  if (milestones.every((m, i) => m === s.project.milestones[i])) return patchProject(s, { deliverables });
-  return patchProject(s, { deliverables, milestones });
-}
-
 /** Change a deliverable's process. Stage references that no longer exist fall back to "first stage" / "finished". */
 export function setDeliverableProcess(s: Scenario, id: string, processId: string): Scenario {
   const proc = s.processes.find((p) => p.id === processId);
@@ -144,7 +120,7 @@ export function addDeliverable(s: Scenario): { scenario: Scenario; id: string } 
     kind: proc?.kind ?? 'digital',
     type: proc?.kind === 'hardware' ? 'part' : 'document',
     processId: proc?.id ?? '',
-    size: 1,
+    size: DEFAULT_DELIVERABLE_SIZE,
     dependsOn: [],
   };
   return { scenario: patchProject(s, { deliverables: [...s.project.deliverables, d] }), id: d.id };
@@ -195,10 +171,10 @@ export function addProcess(s: Scenario, skill: string): { scenario: Scenario; id
       {
         id: newId('st'),
         name: 'Work',
-        kind: 'work',
+        kind: DEFAULT_STAGE_KIND,
         skill,
-        effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
-        defectProb: 0.1,
+        effort: defaultEffort(),
+        defectProb: DEFAULT_DEFECT_PROB,
       },
     ],
   };
@@ -239,28 +215,17 @@ function patchStageOnly(s: Scenario, processId: string, stageId: string, patch: 
 export function setStageKind(s: Scenario, processId: string, stageId: string, kind: StageKind, defaultSkill: string): Scenario {
   const stage = s.processes.find((p) => p.id === processId)?.stages.find((st) => st.id === stageId);
   if (!stage || stage.kind === kind) return s;
-  const person = kind === 'work' || kind === 'review' || kind === 'test';
-  const checks = kind === 'review' || kind === 'test' || kind === 'gate';
-  return patchStage(s, processId, stageId, {
-    kind,
-    skill: person ? (stage.skill ?? defaultSkill) : undefined,
-    effort: person ? (stage.effort ?? { kind: 'triangular', min: 1, mode: 2, max: 4 }) : undefined,
-    leadTime: kind === 'wait' ? (stage.leadTime ?? { kind: 'lognormal', median: 10, sigma: 0.3 }) : undefined,
-    defectProb: kind === 'work' ? (stage.defectProb ?? 0.1) : undefined,
-    catchProb: checks ? (stage.catchProb ?? 0.5) : undefined,
-    reworkTo: checks ? stage.reworkTo : undefined,
-    reworkEffortFactor: person ? stage.reworkEffortFactor : undefined,
-  });
+  return patchStage(s, processId, stageId, stageKindPatch(stage, kind, defaultSkill));
 }
 
 function newStage(skill: string): Stage {
   return {
     id: newId('st'),
     name: 'New stage',
-    kind: 'work',
+    kind: DEFAULT_STAGE_KIND,
     skill,
-    effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
-    defectProb: 0.1,
+    effort: defaultEffort(),
+    defectProb: DEFAULT_DEFECT_PROB,
   };
 }
 
@@ -459,8 +424,8 @@ export function addObjective(s: Scenario): Scenario {
     label: 'Finish date',
     metric: 'finishDay',
     target: s.project.targetDay,
-    worst: Math.round(s.project.targetDay * 1.5),
-    weight: 1,
+    worst: defaultObjectiveWorst(s.project.targetDay),
+    weight: DEFAULT_OBJECTIVE_WEIGHT,
   };
   return { ...s, scorecard: { ...s.scorecard, objectives: [...s.scorecard.objectives, o] } };
 }

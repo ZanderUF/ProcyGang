@@ -37,6 +37,46 @@ export {
   MAX_MATERIAL_COST,
   formatLimit,
 } from './limits';
+export {
+  DEFAULT_BUILD_QUANTITY,
+  DEFAULT_CATCH_PROB,
+  DEFAULT_DEFECT_PROB,
+  DEFAULT_DELIVERABLE_SIZE,
+  DEFAULT_EFFECTS,
+  DEFAULT_GROUP_CAN_APPROVE_GATES,
+  DEFAULT_OBJECTIVE_WEIGHT,
+  DEFAULT_PERSON,
+  DEFAULT_RULES,
+  DEFAULT_SCORE_PERCENTILE,
+  DEFAULT_STAGE_KIND,
+  FALLBACK_SKILL,
+  defaultEffort,
+  defaultLeadTime,
+  defaultObjectiveWorst,
+  stageKindPatch,
+} from './defaults';
+export { clearStageRefs } from './stageRefs';
+export {
+  BASIC_FIELDS,
+  listInputs,
+  readInputs,
+  getInput,
+  setInput,
+  defaultValue,
+  isChanged,
+  formatInputValue,
+  numericVariants,
+  diffInputs,
+} from './inputs';
+export type {
+  InputDef,
+  InputDiff,
+  InputGroup,
+  InputKind,
+  InputOption,
+  InputTier,
+  SetupTab,
+} from './inputs';
 
 /** Deep copy with a new id, traceable to the original through `basedOn`. */
 export function makeVariant(scenario: Scenario, name: string): Scenario {

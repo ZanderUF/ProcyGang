@@ -3,7 +3,7 @@
  * structure mark the organization as 'custom' (no longer a preset).
  */
 import type { Group, GroupKind, OrgEffects, Organization, Person, Scenario } from '../../engine/types';
-import { markManual, newId } from '../../model';
+import { DEFAULT_GROUP_CAN_APPROVE_GATES, DEFAULT_PERSON, FALLBACK_SKILL, markManual, newId } from '../../model';
 
 function withOrg(s: Scenario, org: Organization, structural: boolean): Scenario {
   return { ...s, org: structural ? { ...org, preset: 'custom' } : org };
@@ -52,7 +52,7 @@ export function movePerson(s: Scenario, id: string, groupId: string, secondLead?
 
 export function addPerson(s: Scenario, groupId: string, secondLead: string | null): { scenario: Scenario; id: string } {
   const inGroup = s.org.people.filter((p) => p.groupId === groupId);
-  const skill = inGroup[0]?.skill ?? s.org.people[0]?.skill ?? 'electrical';
+  const skill = inGroup[0]?.skill ?? s.org.people[0]?.skill ?? FALLBACK_SKILL;
   const label = skill.charAt(0).toUpperCase() + skill.slice(1);
   const names = new Set(s.org.people.map((p) => p.name));
   let n = s.org.people.filter((p) => p.skill === skill).length + 1;
@@ -61,14 +61,14 @@ export function addPerson(s: Scenario, groupId: string, secondLead: string | nul
     id: newId('p'),
     name: `${label} ${n}`,
     skill,
-    level: 1,
-    variability: 0.25,
-    errorFactor: 1,
-    allocation: 1,
-    costPerDay: 800,
+    level: DEFAULT_PERSON.level,
+    variability: DEFAULT_PERSON.variability,
+    errorFactor: DEFAULT_PERSON.errorFactor,
+    allocation: DEFAULT_PERSON.allocation,
+    costPerDay: DEFAULT_PERSON.costPerDay,
     groupId,
     secondLeadGroupId: secondLead === groupId ? null : secondLead,
-    shared: false,
+    shared: DEFAULT_PERSON.shared,
   };
   return { scenario: withOrg(s, { ...s.org, people: [...s.org.people, person] }, true), id: person.id };
 }
@@ -88,7 +88,7 @@ export function addGroup(s: Scenario, parentId: string, kind: GroupKind): { scen
     kind,
     parentId,
     leadTitle: kind === 'project' ? 'Project lead' : 'Group lead',
-    canApproveGates: false,
+    canApproveGates: DEFAULT_GROUP_CAN_APPROVE_GATES,
   };
   return { scenario: withOrg(s, { ...s.org, groups: [...s.org.groups, group] }, true), id: group.id };
 }

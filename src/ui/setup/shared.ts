@@ -1,5 +1,5 @@
 import type { Scenario } from '../../engine/types';
-import type { ValidationIssue } from '../../model';
+import type { SetupTab, ValidationIssue } from '../../model';
 
 export type Update = (recipe: (s: Scenario) => Scenario, coalesceKey?: string) => void;
 
@@ -25,7 +25,7 @@ export function weekOf(day: number): number {
   return Math.floor(day / 5) + 1;
 }
 
-export type SetupTab = 'project' | 'deliverables' | 'processes' | 'milestones' | 'rules' | 'scorecard' | 'io';
+export type { SetupTab };
 
 /** Which part of the app an issue's path points at. */
 export function locateIssue(

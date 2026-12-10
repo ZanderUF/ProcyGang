@@ -32,6 +32,7 @@ import type {
   Scenario,
   Scorecard,
 } from '../engine/types';
+import { DEFAULT_EFFECTS, DEFAULT_RULES, DEFAULT_SCORE_PERCENTILE } from './defaults';
 import { applyOrgPreset, ROOT_GROUP_ID } from './presets';
 
 const processes: ProcessFlow[] = [
@@ -435,7 +436,7 @@ const people: Person[] = [
 const TARGET_DAY = 200;
 
 const scorecard: Scorecard = {
-  percentile: 80,
+  percentile: DEFAULT_SCORE_PERCENTILE,
   objectives: [
     {
       id: 'obj-prototype',
@@ -489,15 +490,8 @@ export function sampleScenario(): Scenario {
       groups: [],
       people: structuredClone(people),
     },
-    effects: {
-      handoffDelayDays: 1.5,
-      handoffDefectProb: 0.05,
-      approvalDaysPerLevel: 3,
-      switchingCost: 0.12,
-      pooledWaitDays: 1,
-      multitaskPenalty: 0.15,
-    },
-    rules: { assignment: 'fifo', wipPerPerson: 1 },
+    effects: { ...DEFAULT_EFFECTS },
+    rules: { ...DEFAULT_RULES },
     scorecard: structuredClone(scorecard),
     sources: { '*': { source: 'template', note: 'Hand-entered defaults of the starter scenario.' } },
   };
