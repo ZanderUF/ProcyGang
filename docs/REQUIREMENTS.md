@@ -1,4 +1,4 @@
-# ProcyGang — Base Requirements (Draft 0.4)
+# ProcyGang — Base Requirements (Draft 0.5)
 
 Status: draft for discussion. Items marked **[ASSUMPTION]** are guesses made to
 keep the draft moving; the open questions in section 9 list the ones that most
@@ -36,8 +36,10 @@ from making decisions under time pressure during a run.
 lead times are drawn from distributions, and a configuration is judged over many
 runs (Monte Carlo), not one.
 
-**Informed by real projects.** The simulator reads data from past or related
-projects to set its inputs and to check that its outputs are believable. It
+**Informed by real projects (later).** The intent is for the simulator to read
+data from past or related projects to set its inputs and check its outputs.
+How that import works is deferred and needs approval before it is built
+(section 5.9). Until then, inputs are entered by hand or come from templates. It
 remains a tool for deciding how to run future work: it does not track or manage
 live work, and it does not replace Jira, a PLM system, or a scheduling tool.
 
@@ -227,21 +229,35 @@ The simple model uses four effects, each with a tunable strength.
 | FR-I5 | Role-based access at workspace and scenario level (owner, editor, viewer). | M |
 | FR-I6 | A local/dev sign-in for development and demos before Okta is connected. | M |
 
-### 5.9 Project data import and calibration
+### 5.9 Project data import and calibration — DEFERRED
+
+**Status: to be determined; requires approval before any of it is built.** The
+capability is wanted, but the import process, data sources, and handling of
+real project records are not decided. The list below is a candidate set kept
+for that later discussion, not a commitment, and nothing here is in the build
+phases of section 8.
+
+One requirement applies now so the option stays open:
 
 | ID | Requirement | Pri |
 |---|---|---|
-| FR-P1 | Import a reference project from a file (CSV/JSON) in a documented format: work items with type, stage history with dates, assignee role, and rework/defect records. | M |
-| FR-P2 | Column mapping on import, so exports from common tools can be loaded without reformatting by hand. | S |
-| FR-P3 | Validate imports and report what was missing, inconsistent, or skipped. | M |
-| FR-P4 | Derive distributions from reference projects: duration per stage and deliverable type, rework rate per stage, vendor lead time. Show sample size next to each. | M |
-| FR-P5 | Apply derived distributions to a scenario as defaults; any value can be overridden, and the UI shows whether a value came from data, a template, or a manual entry. | M |
-| FR-P6 | Generate a starting scenario (deliverables, process flow, team shape) from a reference project. | S |
-| FR-P7 | Back-test: simulate a reference project with its actual configuration and show the actual outcome against the simulated distribution. | S |
-| FR-P8 | Anonymize on import: replace people's names with roles and optionally strip item titles, keeping only type, size, and timing. On by default. | M |
-| FR-P9 | Direct connectors to source systems (issue tracker, PLM, scheduling tool), read-only. | C |
-| FR-P10 | Combine several reference projects, with filters (by product line, team, date range), to form a calibration set. | S |
-| FR-P11 | Estimate organization-effect strengths (FR-O1–O4) from reference projects run under different structures, where enough data exists. | C |
+| FR-P0 | Every model input (durations, rework rates, lead times, organization-effect strengths) is a named, replaceable value with a recorded source, so data-derived values can be supplied later without changing the engine. | M |
+
+Candidates for later:
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-P1 | Import a reference project from a file (CSV/JSON) in a documented format: work items with type, stage history with dates, assignee role, and rework/defect records. | TBD |
+| FR-P2 | Column mapping on import, so exports from common tools can be loaded without reformatting by hand. | TBD |
+| FR-P3 | Validate imports and report what was missing, inconsistent, or skipped. | TBD |
+| FR-P4 | Derive distributions from reference projects: duration per stage and deliverable type, rework rate per stage, vendor lead time. Show sample size next to each. | TBD |
+| FR-P5 | Apply derived distributions to a scenario as defaults; any value can be overridden, and the UI shows whether a value came from data, a template, or a manual entry. | TBD |
+| FR-P6 | Generate a starting scenario (deliverables, process flow, team shape) from a reference project. | TBD |
+| FR-P7 | Back-test: simulate a reference project with its actual configuration and show the actual outcome against the simulated distribution. | TBD |
+| FR-P8 | Anonymize on import: replace people's names with roles and optionally strip item titles, keeping only type, size, and timing. On by default. | TBD |
+| FR-P9 | Direct connectors to source systems (issue tracker, PLM, scheduling tool), read-only. | TBD |
+| FR-P10 | Combine several reference projects, with filters (by product line, team, date range), to form a calibration set. | TBD |
+| FR-P11 | Estimate organization-effect strengths (FR-O1–O4) from reference projects run under different structures, where enough data exists. | TBD |
 
 ## 6. Non-functional requirements
 
@@ -257,8 +273,7 @@ The simple model uses four effects, each with a tunable strength.
 | NFR-8 | Keyboard-navigable, and no information is carried by color alone (WCAG 2.1 AA as the target). |
 | NFR-9 | Deployable as containers to a mainstream cloud or to an internal cluster. |
 | NFR-11 | A 1,000-run batch of the NFR-4 scenario completes in about a minute **[ASSUMPTION]**. |
-| NFR-12 | Scenario content is abstract (roles, effort, generic deliverable names). The application is not intended to hold export-controlled or customer-proprietary technical data, and says so to users. Imported project data is reduced to timing, type, and role by default (FR-P8) to keep to this. |
-| NFR-13 | Imported data about individuals' work is treated as personal data: access-restricted to the workspace, deletable on request, and never shown per named person unless the workspace enables it. |
+| NFR-12 | Scenario content is abstract (roles, effort, generic deliverable names). The application is not intended to hold export-controlled or customer-proprietary technical data, and says so to users. |
 | NFR-10 | Audit log of sign-ins and access changes, retained per organization policy. |
 
 ## 7. Platform: web or desktop?
@@ -312,10 +327,9 @@ an architecture decision once the open questions are answered.
 | Phase | Outcome | Covers |
 |---|---|---|
 | 0. Engine spike | Headless, seeded simulation of one project with one process and one team, with variance and Monte Carlo batches; results as data. | FR-S1–S4, S8, S10–S11, FR-D1–D3, D5, NFR-5 |
-| 0a. Data spike | Load one real past project from a file, derive distributions, feed the engine. Done alongside phase 0 so the model is shaped by data that actually exists. | FR-P1, P3–P4, P8 |
-| 1. Single-player | Author a scenario, its rules, and its organization structure in the browser, run it, watch the views, score it, compare batches. | FR-A1–A5, A11–A14, FR-O1–O5, FR-V1–V4, V8–V9, FR-E1–E2, FR-G1–G3, G7, FR-I6 |
+| 1. Single-player | Author a scenario, its rules, and its organization structure in the browser, run it, watch the views, score it, compare batches. | FR-A1–A5, A11–A14, FR-P0, FR-O1–O5, FR-V1–V4, V8–V9, FR-E1–E2, FR-G1–G3, G7, FR-I6 |
 | 2. Multiplayer | Shared editing, presence, shared run, session roles, reconnect. | FR-C1–C6, C9, FR-I1, I5 |
-| 3. Depth | Events, templates, ranking, bottleneck highlighting, replay of a run from a batch, import mapping, back-testing. | FR-S5, S7, S12–S13, FR-A6–A10, FR-V5–V6, FR-G4–G5, FR-P2, P5–P7, P10 |
+| 3. Depth | Events, templates, ranking, bottleneck highlighting, replay of a run from a batch. | FR-S5, S7, S12–S13, FR-A6–A10, FR-V5–V6, FR-G4–G5 |
 | 4. Enterprise | Okta SSO, group mapping, audit, hardening, deployment. | FR-I2–I4, NFR-6, NFR-9–10 |
 
 Collaboration is phase 2 rather than phase 1 only for sequencing. The data
@@ -336,20 +350,18 @@ Decided
 | Data sensitivity | No explicit export-controlled information in the application. |
 | Platform | Web application (section 7). |
 | Personnel configuration | The organization of engineering work: product team, functional hierarchy, matrix, hybrid. |
-| Real project data | Yes: past and related project data is read in to inform inputs and check outputs. Read-only; no write-back. |
+| Real project data | Wanted: past and related project data should inform inputs. The import process is deferred and needs approval before it is built. |
 | Key scoring objective | Time to first prototype, alongside finish date, cost, quality, and team overload. |
 
 Still open
 
 1. **Visual style.** Accept the flow-map proposal in section 7a, or aim for
    something more illustrated?
-2. **Where does past project data live, and in what shape?** Which systems
-   (issue tracker, PLM, schedules, spreadsheets), and do they record stage
-   dates and rework, or only start and finish? This sets how much calibration
-   is actually possible and should be checked before the model is fixed.
-3. **Sensitivity of imported data.** Real project records can carry program
-   names, part descriptions, and individuals' performance. Is importing timing,
-   type, and role only (FR-P8) acceptable, and does anyone need to approve it?
-4. **Hosting.** Public cloud or inside a corporate network. Reading real
-   project data makes this more pressing than before.
-5. **Multiple organizations.** One company's internal tool, or multi-tenant?
+2. **Hosting.** Public cloud or inside a corporate network. To be determined;
+   NFR-9 keeps both possible.
+3. **Multiple organizations.** One company's internal tool, or multi-tenant?
+
+Deferred, pending approval
+
+4. **Project data import** (section 5.9): sources, format, what is imported,
+   how sensitive records are handled, and who approves it.
