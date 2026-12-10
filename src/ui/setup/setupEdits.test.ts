@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Scenario } from '../../engine/types';
-import { validateScenario } from '../../model';
-import { dropIndex, reworkArcs } from './ProcessDiagram';
+import { inputSource, validateScenario } from '../../model';
+import { diagramSizes, dropIndex, reworkArcs } from './ProcessDiagram';
 import { fixtureScenario } from './fixture';
 import {
   addDeliverable,
@@ -20,6 +20,7 @@ import {
   patchObjective,
   patchProcess,
   patchProject,
+  patchRules,
   patchStage,
   removeDeliverable,
   removeMilestone,
@@ -29,6 +30,8 @@ import {
   setDeliverableProcess,
   setProcessKind,
   setReworkTarget,
+  setScorePercentile,
+  setSeed,
   setStageKind,
 } from './setupEdits';
 
@@ -323,5 +326,98 @@ describe('process drawing', () => {
     expect(stageIds(moveStageTo(s, 'hw', 'review', dropIndex(1, 4)), 'hw')).toEqual(['design', 'fab', 'test', 'review']);
     expect(moveStageTo(s, 'hw', 'review', dropIndex(1, 1))).toBe(s);
     expect(moveStageTo(s, 'hw', 'review', dropIndex(1, 2))).toBe(s);
+  });
+});
+
+describe('recorded sources', () => {
+  const recorded = (): Scenario => ({ ...fixtureScenario(), sources: { '*': { source: 'template', note: 'defaults' } } });
+
+  it('an edited input becomes a manual entry; the rest keep their source', () => {
+    let s = recorded();
+    s = patchProject(s, { targetDay: 60 });
+    s = patchDeliverable(s, 'board', { size: 2 });
+    s = patchStage(s, 'hw', 'design', { defectProb: 0.4 });
+    s = patchObjective(s, s.scorecard.objectives[0]!.id, { target: 99 });
+    s = setSeed(s, 12);
+    s = patchRules(s, { wipPerPerson: 2 });
+    s = setScorePercentile(s, 50);
+    expect(s.sources).toEqual({
+      '*': { source: 'template', note: 'defaults' },
+      'project.targetDay': { source: 'manual' },
+      'deliverables.board.size': { source: 'manual' },
+      'processes.hw.stages.design.defectProb': { source: 'manual' },
+      [`scorecard.objectives.${s.scorecard.objectives[0]!.id}.target`]: { source: 'manual' },
+      seed: { source: 'manual' },
+      'rules.wipPerPerson': { source: 'manual' },
+      'scorecard.percentile': { source: 'manual' },
+    });
+    expect(inputSource(s, 'project.targetDay')).toEqual({ source: 'manual' });
+    expect(inputSource(s, 'project.budget')).toEqual({ source: 'template', note: 'defaults' });
+  });
+
+  it('names are not inputs, unchanged values are not edits, and a note already there is kept', () => {
+    const s = recorded();
+    expect(patchDeliverable(s, 'board', { name: 'Renamed' }).sources).toBe(s.sources);
+    expect(patchStage(s, 'hw', 'design', { name: 'Draw' }).sources).toBe(s.sources);
+    expect(patchProject(s, { targetDay: s.project.targetDay })).toBe(s);
+    expect(setSeed(s, s.seed)).toBe(s);
+    const noted: Scenario = { ...s, sources: { ...s.sources, 'project.budget': { source: 'manual', note: 'from finance' } } };
+    expect(patchProject(noted, { budget: 1 }).sources!['project.budget']).toEqual({ source: 'manual', note: 'from finance' });
+  });
+
+  it('a scenario with no recorded sources gets none', () => {
+    const bare = fixtureScenario();
+    delete bare.sources;
+    expect(patchProject(bare, { targetDay: 60 }).sources).toBeUndefined();
+    expect(setSeed(bare, 3).sources).toBeUndefined();
+    const partial: Scenario = { ...bare, sources: { 'project.budget': { source: 'data' } } };
+    // Only inputs that have a recorded source are touched.
+    expect(patchProject(partial, { targetDay: 60, budget: 5 }).sources).toEqual({ 'project.budget': { source: 'manual' } });
+  });
+});
+
+describe('seed, rules and build quantity', () => {
+  it('the seed is stored as a whole number of 0 or more', () => {
+    const s = fixtureScenario();
+    expect(setSeed(s, 12.6).seed).toBe(13);
+    expect(setSeed(s, -4).seed).toBe(0);
+    expect(setSeed(s, NaN)).toBe(s);
+  });
+
+  it('rules change one field at a time', () => {
+    const s = fixtureScenario();
+    expect(patchRules(s, { assignment: 'smallest-first' }).rules).toEqual({ ...s.rules, assignment: 'smallest-first' });
+    expect(patchRules(s, { wipPerPerson: s.rules.wipPerPerson })).toBe(s);
+  });
+
+  it('a build quantity is stored, and clearing it removes the field', () => {
+    const s = fixtureScenario();
+    const five = patchDeliverable(s, 'board', { buildQuantity: 5 });
+    expect(deliverable(five, 'board').buildQuantity).toBe(5);
+    expect(errors(five)).toEqual([]);
+    const cleared = patchDeliverable(five, 'board', { buildQuantity: undefined });
+    expect('buildQuantity' in deliverable(cleared, 'board')).toBe(false);
+    expect(patchDeliverable(s, 'board', { buildQuantity: undefined })).toBe(s);
+  });
+});
+
+describe('process drawing sizes', () => {
+  it('uses the comfortable sizes when they fit', () => {
+    expect(diagramSizes(4, 702)).toEqual({ slot: 116, gap: 40, width: 4 * 116 + 5 * 40 });
+    expect(diagramSizes(3, 0).slot).toBe(116);
+  });
+  it('fits five and six stages into the card of a 1280 px window', () => {
+    for (const n of [5, 6]) {
+      const size = diagramSizes(n, 702);
+      expect(size.width).toBeLessThanOrEqual(702);
+      expect(size.slot).toBeGreaterThanOrEqual(80);
+      expect(size.gap).toBeGreaterThanOrEqual(28);
+      expect(size.width).toBe(n * size.slot + (n + 1) * size.gap);
+    }
+  });
+  it('keeps a readable minimum and lets the drawing scroll when there are too many stages', () => {
+    const size = diagramSizes(9, 702);
+    expect(size).toEqual({ slot: 80, gap: 28, width: 9 * 80 + 10 * 28 });
+    expect(size.width).toBeGreaterThan(702);
   });
 });

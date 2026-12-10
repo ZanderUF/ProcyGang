@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Stage, StageKind } from '../../engine/types';
+import { MAX_MATERIAL_COST } from '../../model';
 import { DistributionField, NumberField, SelectField, TextField, plural } from '../components';
 import { ProcessDiagram } from './ProcessDiagram';
 import {
@@ -423,6 +424,7 @@ export function ProcessesEditor({
                       label="Material cost per pass"
                       width={130}
                       min={0}
+                      max={MAX_MATERIAL_COST}
                       step={100}
                       value={stage.materialCost ?? 0}
                       hint="Charged on each entry"
@@ -432,6 +434,8 @@ export function ProcessesEditor({
                       label="WIP limit"
                       width={110}
                       min={1}
+                      max={1000}
+                      integer
                       step={1}
                       placeholder="none"
                       value={stage.wipLimit}

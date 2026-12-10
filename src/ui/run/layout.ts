@@ -9,6 +9,13 @@
  * clear vertical channels through every lane, and the gaps between lanes are
  * clear horizontal corridors. Dependency lines run only in channels and
  * corridors, so they never pass through a station card or a token tray.
+ *
+ * VERTICAL FIT: given the height of the pane, the lanes are squeezed so that
+ * all of them fit in it: stations, the room for rework lines, the padding of
+ * a lane and the corridors between lanes each shrink by the same share of
+ * the way from their natural size to a minimum (see NATURAL and TIGHT). The
+ * header, the chips and the token trays keep their size. When the minimum is
+ * still taller than the pane, the map keeps the minimum and its pane scrolls.
  */
 import type { ProcessFlow, Scenario, Stage } from '../../engine';
 import { stageKey, usedProcesses } from './runData';
@@ -16,10 +23,16 @@ import { stageKey, usedProcesses } from './runData';
 /** Station height. Narrow stations are taller, so a long stage name can wrap to two lines. */
 export const ST_H = 54;
 export const ST_H_NARROW = 62;
+/** Station heights when the lanes are squeezed as far as they go: a name and a one-line caption still fit. */
+export const ST_H_MIN = 44;
+export const ST_H_NARROW_MIN = 56;
 const NARROW_W = 124;
 export const SIDE_TRAY_W = 56;
 export const LANE_PAD_X = 20;
+/** Gap between lanes at its natural size; dependency lines run in it. */
 export const CORRIDOR = 20;
+/** The gap when the lanes are squeezed: still room for a line label. */
+export const CORRIDOR_MIN = 14;
 export const TOKEN = 14;
 /** Distance between token centres: 24 px, so every token has a 24 px target of its own. */
 export const TOKEN_PITCH = 24;
@@ -28,9 +41,24 @@ export const DEFAULT_PANE_W = 1008;
 const MIN_PITCH = 126;
 const MAX_PITCH = 232;
 const HEADER_H = 16;
-const LANE_PAD_TOP = 6;
-const LANE_PAD_BOTTOM = 6;
-const ARC_LEVEL_H = 18;
+
+/** The vertical sizes that give way when the map is squeezed into a short pane. */
+interface VerticalSizes {
+  /** Padding above the lane header and below the token tray. */
+  lanePad: number;
+  /** Room above the stations for the first level of rework lines. */
+  arcBase: number;
+  /** Extra room for each further level. */
+  arcStep: number;
+  /** Room above the stations of a lane without rework lines. */
+  arcNone: number;
+  /** Distance from a station's top edge up to the first rework line. */
+  arcOffset: number;
+  corridor: number;
+}
+
+const NATURAL: VerticalSizes = { lanePad: 6, arcBase: 26, arcStep: 18, arcNone: 6, arcOffset: 11, corridor: CORRIDOR };
+const TIGHT: VerticalSizes = { lanePad: 3, arcBase: 22, arcStep: 14, arcNone: 4, arcOffset: 9, corridor: CORRIDOR_MIN };
 /** Height of the chip that straddles a station's bottom edge (bottleneck, blocked on). */
 export const CHIP_H = 14;
 const CHIP_OVERLAP = 3;
@@ -47,8 +75,10 @@ export interface ColumnMetrics {
   pitch: number;
   /** Width of the whole map. */
   width: number;
-  /** Height of a station card. */
+  /** Height of a station card at its natural size (see MapLayout.stationH for the height in use). */
   stationH: number;
+  /** True when the stations are narrow enough that names wrap to two lines. */
+  narrow: boolean;
 }
 
 /**
@@ -63,7 +93,8 @@ export function columnMetrics(maxCols: number, paneWidth: number): ColumnMetrics
   const pitch = Math.floor(Math.min(MAX_PITCH, Math.max(MIN_PITCH, (pane - fixed - 36) / cols)));
   const colGap = Math.min(36, Math.max(22, Math.round(pitch * 0.17)));
   const stationW = pitch - colGap;
-  return { stationW, colGap, pitch, width: fixed + colGap + cols * pitch, stationH: stationW < NARROW_W ? ST_H_NARROW : ST_H };
+  const narrow = stationW < NARROW_W;
+  return { stationW, colGap, pitch, width: fixed + colGap + cols * pitch, stationH: narrow ? ST_H_NARROW : ST_H, narrow };
 }
 
 export interface StationBox {
@@ -158,6 +189,17 @@ export interface MapLayout {
   height: number;
   stationW: number;
   stationH: number;
+  /** Stations are narrow: names wrap to two lines. */
+  narrow: boolean;
+  /**
+   * 0 when the lanes have their natural height, up to 1 when they are squeezed
+   * as far as they go to fit the pane's height. Above 0, station captions keep
+   * to one line.
+   */
+  squeeze: number;
+  /** Height the map would have with nothing squeezed, and with everything squeezed as far as it goes. */
+  naturalHeight: number;
+  minHeight: number;
   colGap: number;
   lanes: LaneLayout[];
   arrows: FlowArrow[];
@@ -252,10 +294,19 @@ export function fitFlags(widths: readonly number[], room: number, gap = 6, moreW
   return shown;
 }
 
-export function computeLayout(scenario: Scenario, paneWidth: number = DEFAULT_PANE_W): MapLayout {
+function mix(from: number, to: number, share: number): number {
+  return from + (to - from) * share;
+}
+
+/**
+ * `paneHeight` is the room the map has before its pane scrolls; leave it out
+ * (or pass 0) for the natural height.
+ */
+export function computeLayout(scenario: Scenario, paneWidth: number = DEFAULT_PANE_W, paneHeight?: number): MapLayout {
   const processes = usedProcesses(scenario);
   const maxCols = Math.max(1, ...processes.map((p) => p.stages.length));
-  const { stationW: ST_W, colGap: COL_GAP, pitch: PITCH, width, stationH: ST_H } = columnMetrics(maxCols, paneWidth);
+  const { stationW: ST_W, colGap: COL_GAP, pitch: PITCH, width, stationH: naturalStationH, narrow } = columnMetrics(maxCols, paneWidth);
+  const minStationH = narrow ? ST_H_NARROW_MIN : ST_H_MIN;
   const col0X = LANE_PAD_X + SIDE_TRAY_W + COL_GAP;
   const doneX = col0X + maxCols * PITCH;
 
@@ -296,23 +347,56 @@ export function computeLayout(scenario: Scenario, paneWidth: number = DEFAULT_PA
   const trayPerRow = Math.floor((ST_W + (TOKEN_PITCH - TOKEN)) / TOKEN_PITCH);
   const sidePerRow = Math.floor((SIDE_TRAY_W + (TOKEN_PITCH - TOKEN)) / TOKEN_PITCH);
 
-  let y = CORRIDOR / 2;
-  processes.forEach((process, index) => {
+  // What every lane needs, whatever the squeeze.
+  const lanePlans = processes.map((process) => {
     const buses = reworkBuses(process);
     const levels = buses.length === 0 ? 0 : Math.max(...buses.map((b) => b.level)) + 1;
-    const arcH = levels === 0 ? 6 : 26 + ARC_LEVEL_H * (levels - 1);
     const itemCount = itemCounts.get(process.id) ?? 0;
     const trayRows = Math.min(2, Math.max(1, Math.ceil(itemCount / trayPerRow)));
     const trayH = trayRows * TOKEN + (trayRows - 1) * (TOKEN_PITCH - TOKEN);
+    return { buses, levels, itemCount, trayRows, trayH };
+  });
+  const arcRoom = (v: VerticalSizes, levels: number) => (levels === 0 ? v.arcNone : v.arcBase + v.arcStep * (levels - 1));
+  const laneHeight = (v: VerticalSizes, stationH: number, plan: { levels: number; trayH: number }) =>
+    v.lanePad + HEADER_H + arcRoom(v, plan.levels) + stationH + TRAY_GAP + plan.trayH + v.lanePad;
+  const mapHeight = (v: VerticalSizes, stationH: number) =>
+    lanePlans.length === 0
+      ? v.corridor
+      : lanePlans.reduce((sum, plan) => sum + laneHeight(v, stationH, plan), 0) + lanePlans.length * v.corridor;
 
-    const headerY = y + LANE_PAD_TOP;
+  // Squeeze just enough to fit the pane. Sizes are rounded down, so the map is never taller than asked.
+  const naturalHeight = mapHeight(NATURAL, naturalStationH);
+  const minHeight = mapHeight(TIGHT, minStationH);
+  const room = paneHeight !== undefined && Number.isFinite(paneHeight) && paneHeight > 0 ? paneHeight : naturalHeight;
+  const squeeze = naturalHeight > room && naturalHeight > minHeight ? Math.min(1, (naturalHeight - room) / (naturalHeight - minHeight)) : 0;
+  const size = (key: keyof VerticalSizes) => Math.floor(mix(NATURAL[key], TIGHT[key], squeeze));
+  const V: VerticalSizes = {
+    lanePad: size('lanePad'),
+    arcBase: size('arcBase'),
+    arcStep: size('arcStep'),
+    arcNone: size('arcNone'),
+    arcOffset: size('arcOffset'),
+    // Even, so that half a corridor (where the first lane starts) is a whole pixel.
+    corridor: 2 * Math.floor(size('corridor') / 2),
+  };
+  const ST_H = Math.floor(mix(naturalStationH, minStationH, squeeze));
+  const CORRIDOR = V.corridor;
+
+  let y = CORRIDOR / 2;
+  processes.forEach((process, index) => {
+    const plan = lanePlans[index];
+    if (!plan) return;
+    const { buses, itemCount, trayRows, trayH } = plan;
+    const arcH = arcRoom(V, plan.levels);
+
+    const headerY = y + V.lanePad;
     const stationY = headerY + HEADER_H + arcH;
     const trayY = stationY + ST_H + TRAY_GAP;
     const chipY = stationY + ST_H - CHIP_OVERLAP;
-    const h = trayY + trayH + LANE_PAD_BOTTOM - y;
+    const h = trayY + trayH + V.lanePad - y;
 
     const sideTop = stationY + SIDE_CAPTION_H;
-    const sideRows = Math.max(1, Math.floor((y + h - LANE_PAD_BOTTOM - sideTop + (TOKEN_PITCH - TOKEN)) / TOKEN_PITCH));
+    const sideRows = Math.max(1, Math.floor((y + h - V.lanePad - sideTop + (TOKEN_PITCH - TOKEN)) / TOKEN_PITCH));
     const stations: StationBox[] = process.stages.map((stage, col) => {
       const x = col0X + col * PITCH;
       return { key: stageKey(process.id, stage.id), stage, col, x, y: stationY, cx: x + ST_W / 2 };
@@ -355,7 +439,7 @@ export function computeLayout(scenario: Scenario, paneWidth: number = DEFAULT_PA
     for (const bus of buses) {
       const target = stations[bus.target];
       if (!target) continue;
-      const lineY = stationY - 11 - ARC_LEVEL_H * bus.level;
+      const lineY = stationY - V.arcOffset - V.arcStep * bus.level;
       const farthest = Math.max(...bus.sources);
       for (const sourceCol of bus.sources) {
         const source = stations[sourceCol];
@@ -594,7 +678,21 @@ export function computeLayout(scenario: Scenario, paneWidth: number = DEFAULT_PA
     });
   }
 
-  return { width, height, stationW: ST_W, stationH: ST_H, colGap: COL_GAP, lanes, arrows, arcs, deps };
+  return {
+    width,
+    height,
+    stationW: ST_W,
+    stationH: ST_H,
+    narrow,
+    squeeze,
+    naturalHeight,
+    minHeight,
+    colGap: COL_GAP,
+    lanes,
+    arrows,
+    arcs,
+    deps,
+  };
 }
 
 /** Top-left corner of slot `index` in a tray whose rows are centred. */
@@ -607,5 +705,6 @@ export function traySlot(
   const col = index % box.perRow;
   const inRow = Math.min(box.perRow, count - row * box.perRow);
   const rowW = inRow * TOKEN + (inRow - 1) * (TOKEN_PITCH - TOKEN);
-  return { x: box.x + (box.w - rowW) / 2 + col * TOKEN_PITCH, y: box.y + row * TOKEN_PITCH };
+  // Whole pixels: a token on a half pixel is blurred, and its 24 px target overlaps its neighbour's.
+  return { x: Math.round(box.x + (box.w - rowW) / 2) + col * TOKEN_PITCH, y: box.y + row * TOKEN_PITCH };
 }

@@ -3,11 +3,12 @@
  * per-metric statistics, picking a run out of a batch, chart geometry and
  * export text. No React and no DOM, so all of it is unit tested.
  */
-// metricStats is not exported from the engine index yet, hence the one deep import.
-import { metricStats } from '../../engine/batch';
-import { metricValue } from '../../engine';
+import { metricStats, metricValue } from '../../engine';
 import type { BatchResult, MetricKey, MetricStats, Objective, RunSummary, Scenario, StageDays } from '../../engine';
 import { structureStats } from '../../model';
+// The Organization view's own figure, so the comparison cannot disagree with it.
+import { approvalSummary } from '../org/orgStats';
+import { PEAK_LOAD_HINT, PEAK_LOAD_LABEL } from '../components/labels';
 import { formatDays, formatCount, formatMetric, formatRange, metricUnit } from './format';
 import type { CauseMetricKey, PanelMetricKey } from './format';
 
@@ -177,7 +178,7 @@ export function metricOptions(scenario: Scenario): MetricOption[] {
     { key: 'finishDay', label: 'Finish', group: 'Project' },
     { key: 'cost', label: 'Cost', group: 'Project' },
     { key: 'escapedDefects', label: 'Escaped defects', group: 'Project' },
-    { key: 'peakUtilization', label: 'Peak four-week load', group: 'Project' },
+    { key: 'peakUtilization', label: PEAK_LOAD_LABEL, group: 'Project' },
     { key: 'reworkLoops', label: 'Rework loops', group: 'Flow' },
     { key: 'handoffs', label: 'Hand-offs', group: 'Flow' },
     { key: 'days:queued', label: 'Queued days (all items)', group: 'Flow' },
@@ -689,6 +690,12 @@ export interface CauseProfile {
   days: StageDays | null;
   /** Mean of the most loaded person's peak four-week load. */
   peakLoad: number;
+  /**
+   * Deliverables finished per week over a whole run (all of them divided by
+   * the weeks to the finish), mean over the runs. Missing in batches saved
+   * before this was recorded, and when the scenario was not given.
+   */
+  throughput?: number;
 }
 
 function mean(values: readonly number[]): number {
@@ -698,17 +705,44 @@ function mean(values: readonly number[]): number {
   return sum / values.length;
 }
 
-export function causeProfile(result: BatchResult): CauseProfile {
+/** Working days per week: throughput is per week, like the figure under the flow map. */
+const DAYS_PER_WEEK = 5;
+
+/**
+ * Deliverables finished per week over a whole run, mean over the runs: every
+ * run finishes all `itemCount` deliverables by its finish day. NaN when there
+ * is nothing to divide.
+ */
+export function meanThroughput(runs: readonly RunSummary[], itemCount: number): number {
+  const rates: number[] = [];
+  for (const r of runs) {
+    if (Number.isFinite(r.finishDay) && r.finishDay > 0) rates.push(itemCount / (r.finishDay / DAYS_PER_WEEK));
+  }
+  return itemCount > 0 ? mean(rates) : NaN;
+}
+
+/**
+ * What a batch says about why a structure is fast or slow. Pass the scenario
+ * to get the throughput as well.
+ *
+ * Work in progress and cycle time, which the flow map shows for one run, are
+ * NOT here: a run summary carries totals (finish day, item-days by cause),
+ * not when each item was started and finished, and both need those days.
+ */
+export function causeProfile(result: BatchResult, scenario?: Scenario): CauseProfile {
   const runs = result.summaries;
-  return {
+  const profile: CauseProfile = {
     handoffs: mean(runs.map((r) => r.handoffs)),
     reworkLoops: mean(runs.map((r) => r.reworkLoops)),
     days: runs.some((r) => r.causeDays !== undefined) ? (result.meanCauseDays ?? null) : null,
     peakLoad: mean(runs.map((r) => r.peakUtilization)),
   };
+  if (scenario) profile.throughput = meanThroughput(runs, scenario.project.deliverables.length);
+  return profile;
 }
 
-export type DifferenceUnit = 'count' | 'itemDays' | 'share';
+/** perWeek: deliverables per week, two decimals. */
+export type DifferenceUnit = 'count' | 'itemDays' | 'share' | 'perWeek';
 
 export interface DifferenceRow {
   id: string;
@@ -731,12 +765,26 @@ export interface DifferenceInput {
 /**
  * The measures that explain why variants score differently, one row per
  * measure and one value per variant. The first variant is the reference for
- * the deltas. Lower means less waiting or overhead in every row.
+ * the deltas. Lower means less waiting or overhead in every row but
+ * throughput, where higher is better.
+ *
+ * Approval levels come twice, each named for what it is: the level of a
+ * typical gate (the figure the Organization view leads with) and the highest
+ * any one person needs.
  */
 export function differenceRows(variants: readonly DifferenceInput[]): DifferenceRow[] {
   const structures = variants.map((v) => structureStats(v.scenario));
+  const approvals = variants.map((v) => approvalSummary(v.scenario));
   const day = (cause: keyof StageDays) => variants.map((v) => v.profile.days?.[cause] ?? NaN);
   const specs: Omit<DifferenceRow, 'deltas'>[] = [
+    {
+      id: 'throughput',
+      label: 'Throughput',
+      hint: 'Deliverables finished per week over the whole run: all of them divided by the weeks to the finish. Higher is better',
+      group: 'Per run (mean)',
+      unit: 'perWeek',
+      values: variants.map((v) => v.profile.throughput ?? NaN),
+    },
     {
       id: 'handoffs',
       label: 'Hand-offs',
@@ -787,8 +835,8 @@ export function differenceRows(variants: readonly DifferenceInput[]): Difference
     },
     {
       id: 'peakLoad',
-      label: 'Peak load',
-      hint: 'Peak four-week load of the most loaded person; 100% = fully busy with nothing waiting',
+      label: PEAK_LOAD_LABEL,
+      hint: PEAK_LOAD_HINT,
       group: 'Per run (mean)',
       unit: 'share',
       values: variants.map((v) => v.profile.peakLoad),
@@ -818,8 +866,16 @@ export function differenceRows(variants: readonly DifferenceInput[]): Difference
       values: structures.map((s) => s.sharedPeople),
     },
     {
+      id: 'approvalTypical',
+      label: 'Approval levels, typical',
+      hint: 'Levels of sign-off a typical gate needs: the mean over every gate each deliverable passes. The Organization view shows the same figure',
+      group: 'Structure',
+      unit: 'count',
+      values: approvals.map((a) => a.typical),
+    },
+    {
       id: 'approvalLevels',
-      label: 'Approval levels',
+      label: 'Approval levels, highest',
       hint: 'Most levels of sign-off any one person needs at a gate',
       group: 'Structure',
       unit: 'count',
@@ -832,11 +888,12 @@ export function differenceRows(variants: readonly DifferenceInput[]): Difference
   }));
 }
 
-/** "13.9", "55 d", "410%". */
+/** "13.9", "55 d", "410%", "0.85/wk". */
 export function formatDifference(unit: DifferenceUnit, value: number): string {
   if (!Number.isFinite(value)) return '–';
   if (unit === 'itemDays') return formatDays(value);
   if (unit === 'share') return `${Math.round(value * 100)}%`;
+  if (unit === 'perWeek') return `${value.toFixed(2)}/wk`;
   return formatCount(value);
 }
 
@@ -844,6 +901,10 @@ export function formatDifference(unit: DifferenceUnit, value: number): string {
 export function formatDifferenceDelta(unit: DifferenceUnit, delta: number): string {
   if (!Number.isFinite(delta)) return '';
   const size = Math.abs(delta);
+  if (unit === 'perWeek') {
+    const shown = size.toFixed(2);
+    return Number(shown) === 0 ? 'same' : `${delta > 0 ? '+' : '-'}${shown}/wk`;
+  }
   const rounded = unit === 'share' ? Math.round(size * 100) : unit === 'itemDays' && size >= 10 ? Math.round(size) : Math.round(size * 10) / 10;
   if (rounded === 0) return 'same';
   const text = unit === 'itemDays' ? formatDays(size) : unit === 'share' ? `${rounded} pts` : formatCount(size);
@@ -971,4 +1032,21 @@ export function batchJsonSummary(
     meanPeakLoad: result.meanPeakLoad ?? null,
   };
   return JSON.stringify(summary, (_key, value: unknown) => (typeof value === 'number' && !Number.isFinite(value) ? null : value), 2);
+}
+
+// ---------------------------------------------------------------------------
+// Opening single runs
+// ---------------------------------------------------------------------------
+
+/**
+ * Why the Median / P80 / Worst run buttons cannot be used, or null when they
+ * can. A batch read back after a reload has its summary but not its runs; a
+ * batch of an edited scenario has runs that no longer belong to it.
+ */
+export function openRunBlocker(stale: boolean, restored: boolean): string | null {
+  if (stale) return 'These runs belong to the scenario before it was edited, so they cannot be opened.';
+  if (restored) {
+    return 'This batch was restored after a reload. Only its summary was saved, not its single runs, so there is no run to open.';
+  }
+  return null;
 }

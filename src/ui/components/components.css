@@ -53,6 +53,9 @@
 .field-hint { font-size: 12px; line-height: 16px; color: var(--muted); }
 .field-error { font-size: 12px; line-height: 16px; color: var(--alert); font-weight: 500; }
 .field-error::before { content: '! '; font-weight: 600; }
+/* An entry was changed to fit the field's limits. */
+.field-note { font-size: 12px; line-height: 16px; color: var(--ink); font-weight: 500; }
+.field-note::before { content: 'Changed: '; font-weight: 600; }
 
 .input,
 .select,
@@ -61,13 +64,13 @@
   min-width: 0;
   width: 100%;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   background: var(--panel);
   color: var(--ink);
   font: 400 13px var(--font-sans);
 }
-.input:hover, .select:hover, .textarea:hover { border-color: var(--line); }
+.input:hover, .select:hover, .textarea:hover { border-color: var(--ink); }
 .input.num { font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 .textarea { height: auto; padding: 8px; font: 400 12px/16px var(--font-mono); resize: vertical; }
 .input[aria-invalid='true'],
@@ -75,7 +78,7 @@
   border: 2px solid var(--alert);
   padding: 0 7px;
 }
-.input:disabled, .select:disabled { background: var(--ground); color: var(--muted); }
+.input:disabled, .select:disabled { background: var(--ground); color: var(--muted); border-color: var(--border); }
 
 .check { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; }
 .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
@@ -139,3 +142,42 @@
 .dist-row .field { flex: 0 0 auto; }
 .dist-mean { font-size: 12px; line-height: 16px; color: var(--muted); }
 .dist-mean b { font-family: var(--font-mono); font-weight: 500; color: var(--ink); }
+
+/* Scroll area: content that does not fit scrolls inside its own box, and every
+   side with content out of view is shaded and labelled. */
+.scroll-area { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.scroll-view { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.scroll-cue {
+  position: absolute;
+  z-index: 2;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: #fff;
+  font: 500 11px/22px var(--font-sans);
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(23, 33, 43, 0.3);
+}
+.scroll-cue:hover { background: var(--ink-soft); }
+.scroll-cue-right { right: 6px; top: 6px; }
+.scroll-cue-left { left: 6px; top: 6px; }
+.scroll-cue-down { left: 50%; bottom: 6px; transform: translateX(-50%); }
+.scroll-cue-up { left: 50%; top: 6px; transform: translateX(-50%); }
+/* The shaded edge under each cue. */
+.scroll-area::before,
+.scroll-area::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  width: 20px;
+  pointer-events: none;
+  opacity: 0;
+}
+.scroll-area::before { left: 0; background: linear-gradient(to right, rgba(23, 33, 43, 0.18), transparent); }
+.scroll-area::after { right: 0; background: linear-gradient(to left, rgba(23, 33, 43, 0.18), transparent); }
+.scroll-area:has(> .scroll-cue-left)::before { opacity: 1; }
+.scroll-area:has(> .scroll-cue-right)::after { opacity: 1; }

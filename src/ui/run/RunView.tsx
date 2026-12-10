@@ -11,7 +11,7 @@
  * A scenario with validation errors is not simulated: the view shows the
  * same "cannot run until it is fixed" message as the batch runner.
  */
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { simulate, snapshotAt } from '../../engine';
 import type { RunResult, Scenario } from '../../engine';
 import { isStale, useResultsStore } from '../results/resultsStore';
@@ -24,7 +24,7 @@ import { Roster } from './Roster';
 import { Scrubber } from './Scrubber';
 import { Timeline } from './Timeline';
 import { OverlaySwitch, Transport } from './Transport';
-import { useContentWidth } from './hooks';
+import { useContentSize } from './hooks';
 import { computeLayout } from './layout';
 import { baseDaysPerSecond, bottleneckKey, milestoneForecast, runEnd, runProblems } from './runData';
 import { useRunStore } from './runStore';
@@ -99,9 +99,13 @@ export function RunView() {
   const t = Math.min(storeT, finishDay);
 
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const paneWidth = useContentWidth(bodyRef);
+  const { width: paneWidth, height: paneHeight } = useContentSize(bodyRef);
   const runBottleneck = useMemo(() => (run ? bottleneckKey(run) : null), [run]);
-  const layout = useMemo(() => computeLayout(scenario, paneWidth > 0 ? paneWidth : undefined), [scenario, paneWidth]);
+  // The lanes are squeezed to fit the height of the pane; below their minimum the pane scrolls.
+  const layout = useMemo(
+    () => computeLayout(scenario, paneWidth > 0 ? paneWidth : undefined, paneHeight > 0 ? paneHeight : undefined),
+    [scenario, paneWidth, paneHeight],
+  );
   const snapshot = useMemo(() => (run ? snapshotAt(scenario, run, t) : null), [scenario, run, t]);
 
   // Milestone flags also carry the latest batch figure, when there is a batch that still matches the scenario.
@@ -178,6 +182,78 @@ export function RunView() {
     [setT, finishDay],
   );
 
+  // The detail strip floats over the legend and figures under the map, so
+  // selecting an item moves nothing. Where it is taller than they are it
+  // reaches up over the bottom of the map: `cover` is by how much. The pane
+  // gets that much extra to scroll, and the selected item is scrolled clear.
+  const infoRef = useRef<HTMLDivElement | null>(null);
+  const floatRef = useRef<HTMLDivElement | null>(null);
+  const [cover, setCover] = useState(0);
+  useLayoutEffect(() => {
+    const info = infoRef.current;
+    const float = floatRef.current;
+    const body = bodyRef.current;
+    if (selected === null || !info || !float || !body) {
+      setCover(0);
+      return;
+    }
+    const measure = () => {
+      const over = Math.max(0, Math.ceil(body.getBoundingClientRect().bottom - float.getBoundingClientRect().top));
+      setCover((prev) => (prev === over ? prev : over));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(float);
+    observer.observe(info);
+    return () => observer.disconnect();
+  }, [selected, overlay]);
+
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (selected === null || cover <= 0 || !body) return;
+    const el = body.querySelector<HTMLElement>(`[data-item="${CSS.escape(selected)}"]`);
+    if (!el) return;
+    const hiddenBy = el.getBoundingClientRect().bottom + 10 - (body.getBoundingClientRect().bottom - cover);
+    if (hiddenBy > 0) body.scrollTop += hiddenBy;
+  }, [selected, cover]);
+
+  // The open roster floats over the top of the pane in the same way.
+  // `topCover` is how much of the pane it covers: the pane gets that much to
+  // scroll above the map and starts scrolled past it, so the map stays where
+  // it was and what is under the roster can still be scrolled into view.
+  // Where the pane has room to spare, the map simply ends up below the roster.
+  const cardsRef = useRef<HTMLUListElement | null>(null);
+  const [topCover, setTopCover] = useState(0);
+  useLayoutEffect(() => {
+    const cards = cardsRef.current;
+    if (!rosterOpen || !cards) {
+      setTopCover(0);
+      return;
+    }
+    const measure = () => {
+      const height = Math.ceil(cards.getBoundingClientRect().height) + 4;
+      setTopCover((prev) => (prev === height ? prev : height));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(cards);
+    return () => observer.disconnect();
+  }, [rosterOpen, run, overlay]);
+  const shownTopCover = useRef(0);
+  // Where the pane was last scrolled to. Read here rather than from the element,
+  // which has already been clamped to the shorter content when the roster closes.
+  const lastScroll = useRef(0);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body) {
+      body.scrollTop = Math.max(0, lastScroll.current + topCover - shownTopCover.current);
+      lastScroll.current = body.scrollTop;
+    }
+    shownTopCover.current = topCover;
+  }, [topCover]);
+
   const hasItems = layout.lanes.length > 0;
   const moreProblems = outcome.problems.length - PROBLEMS_SHOWN;
 
@@ -197,10 +273,18 @@ export function RunView() {
           onToggle={setRosterOpen}
           selectedId={selected}
           onSelect={select}
+          cardsRef={cardsRef}
         />
       ) : null}
 
-      <div className="rv-body" ref={bodyRef}>
+      <div
+        className="rv-body"
+        ref={bodyRef}
+        onScroll={(e) => {
+          lastScroll.current = e.currentTarget.scrollTop;
+        }}
+      >
+        {topCover > 0 ? <div aria-hidden="true" style={{ height: topCover }} /> : null}
         {run && snapshot ? (
           !hasItems ? (
             <p className="rv-empty">This scenario has no deliverables yet. Add some in Setup.</p>
@@ -244,22 +328,27 @@ export function RunView() {
             </button>
           </div>
         )}
+        {cover > 0 ? <div aria-hidden="true" style={{ height: cover }} /> : null}
       </div>
 
       {run && snapshot ? (
         <div className="rv-foot">
-          {selected !== null ? (
-            <DetailStrip
-              scenario={scenario}
-              run={run}
-              snapshot={snapshot}
-              itemId={selected}
-              showStages={overlay === 'timeline'}
-              onSelect={select}
-            />
-          ) : null}
-          <Legend overlay={overlay} />
-          <Metrics scenario={scenario} run={run} t={t} />
+          <div className="rv-foot-info" ref={infoRef}>
+            <Legend overlay={overlay} />
+            <Metrics scenario={scenario} run={run} t={t} />
+            {selected !== null ? (
+              <div className="rv-detail-float" ref={floatRef}>
+                <DetailStrip
+                  scenario={scenario}
+                  run={run}
+                  snapshot={snapshot}
+                  itemId={selected}
+                  showStages={overlay === 'timeline'}
+                  onSelect={select}
+                />
+              </div>
+            ) : null}
+          </div>
           <Scrubber scenario={scenario} run={run} t={t} tEnd={tEnd} seed={seed} onSeek={seek} />
         </div>
       ) : null}

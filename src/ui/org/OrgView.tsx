@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrgPreset } from '../../engine/types';
 import { structureStats, validateScenario } from '../../model';
 import type { PresetName } from '../../model';
-import { formatNumber } from '../components';
+import { ScrollArea, formatNumber } from '../components';
 import { useActiveScenario, useAppStore, useUpdateActive } from '../store';
 import { EffectsPanel, GroupPanel, PersonPanel } from './OrgPanels';
 import { MatrixChart, TreeChart } from './StructureChart';
 import type { Selection } from './StructureChart';
 import { isStale, useResultsStore } from '../results/resultsStore';
 import { addGroup, addPerson, movePerson, usesMatrixLayout } from './orgEdits';
-import { approvalSummary } from './orgStats';
+import { approvalSummary, countNoun } from './orgStats';
 import './org.css';
 
 const PRESETS: { id: PresetName; label: string; sub: string }[] = [
@@ -85,11 +85,18 @@ export function OrgView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey]);
 
+  /** Rebuild the structure as a preset. The status line goes back to its default: what it said is about the old structure. */
+  const replaceWith = (preset: PresetName) => {
+    applyPreset(scenario.id, preset);
+    setAnnounce('');
+    setDragId(null);
+  };
+
   const choosePreset = (preset: PresetName) => {
     if (org.preset === 'custom') {
       setPending(preset);
     } else if (org.preset !== preset) {
-      applyPreset(scenario.id, preset);
+      replaceWith(preset);
     }
   };
 
@@ -163,14 +170,14 @@ export function OrgView() {
               <span>
                 Replace your hand-edited structure with the{' '}
                 <b>{PRESETS.find((p) => p.id === pending)?.label}</b> preset? Groups, reporting lines and
-                allocations are rebuilt; the people stay. You can undo this.
+                who is a shared specialist are rebuilt; the people and their allocations stay. You can undo this.
               </span>
               <div>
                 <button
                   type="button"
                   className="btn btn-small btn-primary"
                   onClick={() => {
-                    applyPreset(scenario.id, pending);
+                    replaceWith(pending);
                     setPending(null);
                   }}
                 >
@@ -258,26 +265,30 @@ export function OrgView() {
               : 'Drag a person to another group, or select them and use “Move to…” on the right. Dashed outline = two leads.')
           )}
         </div>
-        <div className="org-chart" ref={chart}>{isMatrix ? <MatrixChart {...chartProps} /> : <TreeChart {...chartProps} />}</div>
+        <ScrollArea className="org-chart-area" viewClassName="org-chart" viewRef={chart} label="Organization chart">
+          {isMatrix ? <MatrixChart {...chartProps} /> : <TreeChart {...chartProps} />}
+        </ScrollArea>
         <div className="org-stats" role="group" aria-label="Structure summary">
           <div className="stat">
             <b>{formatNumber(stats.handoffs, 1)}</b>
-            <span>hand-offs between groups</span>
+            <span>{countNoun(stats.handoffs, 'hand-off')} between groups</span>
           </div>
           <div className="stat">
             <b className={stats.peopleWithTwoLeads > 0 ? 'stat-warm' : undefined}>{stats.peopleWithTwoLeads}</b>
-            <span>people with two leads</span>
+            <span>{countNoun(stats.peopleWithTwoLeads, 'person', 'people')} with two leads</span>
           </div>
           <div className="stat">
             <b>{formatNumber(approval.typical, 1)}</b>
             <span>
-              levels to approve a typical gate
-              {approval.max > approval.typical ? <small>up to {approval.max} for some people</small> : null}
+              approval {countNoun(approval.typical, 'level')} for a typical gate
+              <small>
+                highest for any person: {approval.max} {countNoun(approval.max, 'level')}
+              </small>
             </span>
           </div>
           <div className="stat">
             <b>{stats.sharedPeople}</b>
-            <span>shared specialists</span>
+            <span>shared {countNoun(stats.sharedPeople, 'specialist')}</span>
           </div>
         </div>
       </section>

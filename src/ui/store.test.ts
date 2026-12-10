@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleScenario, validateScenario } from '../model';
-import { HISTORY_LIMIT, STORAGE_KEY, useAppStore } from './store';
+import { HISTORY_LIMIT, STORAGE_KEY, activeFamily, familyKey, familyOf, scenarioFamilies, useAppStore } from './store';
 
 const st = () => useAppStore.getState();
 const active = () => st().scenarios.find((s) => s.id === st().activeId)!;
@@ -155,6 +155,66 @@ describe('store', () => {
     expect(active().name).toBe('New scenario (2)');
     // Ids are not shared between two new scenarios.
     expect(active().processes[0]!.id).not.toBe(s.processes[0]!.id);
+  });
+});
+
+describe('scenario families', () => {
+  const names = (list: { name: string }[]) => list.map((s) => s.name);
+
+  it('keeps a new scenario apart from the variants of another project', () => {
+    // The sample: Matrix and its copy, Product team.
+    expect(names(activeFamily(st()))).toEqual(['Matrix', 'Product team']);
+    st().newScenario();
+    expect(names(activeFamily(st()))).toEqual(['New scenario']);
+    st().duplicateScenario(st().activeId);
+    expect(names(activeFamily(st()))).toEqual(['New scenario', 'New scenario copy']);
+    expect(scenarioFamilies(st().scenarios).map((f) => names(f.variants))).toEqual([
+      ['Matrix', 'Product team'],
+      ['New scenario', 'New scenario copy'],
+    ]);
+    // Same project name does not make two unrelated scenarios one family.
+    const other = st().newScenario();
+    st().updateScenario(other, (s) => ({ ...s, project: { ...s.project, name: sampleScenario().project.name } }));
+    expect(names(activeFamily(st()))).toEqual(['New scenario (2)']);
+  });
+
+  it('follows copies of copies back to the first scenario', () => {
+    const root = st().scenarios[0]!;
+    const copy = st().duplicateScenario(st().scenarios[1]!.id);
+    const copyOfCopy = st().duplicateScenario(copy);
+    const all = st().scenarios;
+    for (const s of all) expect(familyKey(s, all)).toBe(root.id);
+    expect(familyOf(all.find((s) => s.id === copyOfCopy)!, all)).toHaveLength(4);
+  });
+
+  it('keeps the copies of a deleted scenario together', () => {
+    const [root, product] = st().scenarios;
+    const grandchild = st().duplicateScenario(product!.id);
+    // Deleting the middle one: its copy moves up to the first scenario.
+    st().deleteScenario(product!.id);
+    expect(st().scenarios.find((s) => s.id === grandchild)?.basedOn).toBe(root!.id);
+    expect(activeFamily(st())).toHaveLength(2);
+    // Deleting the first one: the remaining copies are still one family.
+    const sibling = st().duplicateScenario(root!.id);
+    st().deleteScenario(root!.id);
+    const all = st().scenarios;
+    expect(all.map((s) => s.id).sort()).toEqual([grandchild, sibling].sort());
+    expect(scenarioFamilies(all)).toHaveLength(1);
+  });
+
+  it('imports a file of a scenario that is still here as a variant of it', () => {
+    const json = st().exportScenario(st().activeId);
+    st().importScenario(json);
+    expect(names(activeFamily(st()))).toEqual(['Matrix', 'Product team', 'Matrix (2)']);
+    // A scenario that is not here comes in as a family of its own.
+    st().importScenario(JSON.stringify({ ...sampleScenario(), id: 'elsewhere', name: 'Elsewhere' }));
+    expect(names(activeFamily(st()))).toEqual(['Elsewhere']);
+  });
+
+  it('survives a loop in basedOn', () => {
+    const [a, b] = st().scenarios;
+    const looped = [{ ...a!, basedOn: b!.id }, b!];
+    expect(familyOf(looped[0]!, looped)).toHaveLength(2);
   });
 });
 

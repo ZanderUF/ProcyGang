@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { validateScenario } from '../../model';
 import { plural } from '../components';
 import { isStale, useResultsStore } from '../results/resultsStore';
@@ -22,6 +22,15 @@ export function TopBar() {
   const canUndo = useCanUndo();
   const canRedo = useCanRedo();
   const [draft, setDraft] = useState<string | null>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  // After Duplicate or New scenario the menu closes and the new variant's name is ready to be typed over.
+  const focusName = () => {
+    // Once the top bar shows the new variant.
+    requestAnimationFrame(() => {
+      nameInput.current?.focus();
+      nameInput.current?.select();
+    });
+  };
 
   const errorCount = useMemo(
     () => validateScenario(scenario).filter((i) => i.level === 'error').length,
@@ -60,6 +69,7 @@ export function TopBar() {
           {scenario.project.name}
         </span>
         <input
+          ref={nameInput}
           className="scenario-name"
           type="text"
           aria-label="Variant name"
@@ -73,7 +83,7 @@ export function TopBar() {
           }}
         />
       </h1>
-      <VariantMenu />
+      <VariantMenu onNewVariant={focusName} />
       <nav className="views" aria-label="Views">
         {VIEWS.map((v) => (
           <button

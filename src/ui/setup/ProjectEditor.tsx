@@ -1,7 +1,7 @@
-import { NumberField, TextField, plural } from '../components';
+import { MAX_BUDGET, MAX_SEED, MAX_TARGET_DAY, formatLimit } from '../../model';
+import { NumberField, TextField, deadlineLabel, plural } from '../components';
 import { useAppStore } from '../store';
-import { patchProject } from './setupEdits';
-import { weekOf } from './shared';
+import { patchProject, setSeed } from './setupEdits';
 import type { EditorProps } from './shared';
 
 export function ProjectEditor({ scenario, update }: EditorProps) {
@@ -34,15 +34,17 @@ export function ProjectEditor({ scenario, update }: EditorProps) {
             label="Target finish"
             unit="working days"
             min={1}
+            max={MAX_TARGET_DAY}
             step={5}
             value={project.targetDay}
-            hint={`Day ${project.targetDay} is in week ${weekOf(project.targetDay)}`}
+            hint={`Deadline: ${deadlineLabel(project.targetDay)}`}
             onCommit={(targetDay) => update((s) => patchProject(s, { targetDay }))}
           />
           <NumberField
             label="Budget"
             unit="cost units"
             min={0}
+            max={MAX_BUDGET}
             step={5000}
             value={project.budget}
             hint="Labor plus material"
@@ -51,10 +53,12 @@ export function ProjectEditor({ scenario, update }: EditorProps) {
           <NumberField
             label="Random seed"
             min={0}
+            max={MAX_SEED}
+            integer
             step={1}
             value={scenario.seed}
-            hint="Same scenario and seed give the same run; batches count up from it"
-            onCommit={(seed) => update((s) => ({ ...s, seed: Math.round(seed) }))}
+            hint={`A whole number from 0 to ${formatLimit(MAX_SEED)}. Same scenario and seed give the same run; batches count up from it`}
+            onCommit={(seed) => update((s) => setSeed(s, seed))}
           />
         </div>
       </div>

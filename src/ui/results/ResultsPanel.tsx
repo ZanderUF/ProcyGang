@@ -3,7 +3,7 @@
  * their score, distributions, odds, team load, waits and variant comparison.
  */
 import { useMemo } from 'react';
-import { useActiveScenario, useAppStore } from '../store';
+import { familyOf, useActiveScenario, useAppStore } from '../store';
 import { CompareSection, CompareSummary } from './Compare';
 import { Distribution } from './Distribution';
 import { formatDuration, formatInt } from './format';
@@ -31,6 +31,9 @@ export function ResultsPanel() {
   const runBatch = useResultsStore((s) => s.runBatch);
   const runAll = useResultsStore((s) => s.runAll);
   const cancel = useResultsStore((s) => s.cancel);
+
+  // Only variants of the same scenario are run together and compared.
+  const family = useMemo(() => familyOf(scenario, scenarios), [scenario, scenarios]);
 
   const stale = useMemo(() => entry !== undefined && isStale(entry, scenario), [entry, scenario]);
 
@@ -75,9 +78,15 @@ export function ResultsPanel() {
             Run batch of {sizeLabel}
           </button>
         </div>
-        <button type="button" className="btn btn-small" disabled={running} onClick={() => runAll(batchSize)}>
-          Run all variants ({scenarios.length} × {sizeLabel})
-        </button>
+        {family.length > 1 ? (
+          <button type="button" className="btn btn-small" disabled={running} onClick={() => runAll(batchSize)}>
+            Run all variants of this scenario ({family.length} × {sizeLabel})
+          </button>
+        ) : (
+          <p className="res-note">
+            This scenario has no other variants. Duplicate it in the Variants menu to change something and compare.
+          </p>
+        )}
 
         {running ? (
           <div className="res-progress">

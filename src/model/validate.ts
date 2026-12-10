@@ -12,12 +12,11 @@
  *   project.targetDay, project.budget, seed, rules.<field>, constants.<field>
  */
 import type { Distribution, Scenario, Stage } from '../engine/types';
+import { formatLimit, MAX_SEED, MAX_VARIABILITY } from './limits';
 
 const STAGE_KINDS: readonly string[] = ['work', 'review', 'test', 'gate', 'wait'];
 const ASSIGNMENT_POLICIES: readonly string[] = ['fifo', 'smallest-first', 'most-blocking-first'];
 const FIXED_METRICS: readonly string[] = ['finishDay', 'cost', 'escapedDefects', 'peakUtilization'];
-/** Person variability above this is read as this by the engine. */
-const MAX_VARIABILITY = 2;
 
 const EFFECT_FIELDS = [
   { key: 'handoffDelayDays', label: 'Hand-off delay', fraction: false },
@@ -184,6 +183,26 @@ function needsPerson(stage: Stage): boolean {
   return stage.kind === 'work' || stage.kind === 'review' || stage.kind === 'test';
 }
 
+/**
+ * Names used more than once, compared without regard to case or surrounding
+ * spaces. Empty names are skipped. Each entry carries the id of the second
+ * thing that has the name, for the issue path.
+ */
+function duplicateNames(things: readonly { id: string; name: string }[]): { name: string; id: string; count: number }[] {
+  const seen = new Map<string, { name: string; id: string; count: number }>();
+  for (const t of things) {
+    const key = t.name.trim().toLowerCase();
+    if (key === '') continue;
+    const entry = seen.get(key);
+    if (!entry) seen.set(key, { name: t.name.trim(), id: '', count: 1 });
+    else {
+      entry.count += 1;
+      if (entry.count === 2) entry.id = t.id;
+    }
+  }
+  return [...seen.values()].filter((e) => e.count > 1);
+}
+
 function duplicates(ids: readonly string[]): string[] {
   const seen = new Set<string>();
   const dup = new Set<string>();
@@ -209,9 +228,21 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
   };
 
   // --- Scenario and project ------------------------------------------------
-  if (!Number.isSafeInteger(scenario.seed) || scenario.seed < 0) {
+  if (Number.isInteger(scenario.seed) && scenario.seed > MAX_SEED) {
+    error(`The seed is too large: use a whole number from 0 to ${formatLimit(MAX_SEED)}.`, 'seed');
+  } else if (!Number.isInteger(scenario.seed) || scenario.seed < 0) {
     error('The seed must be a whole number of 0 or more.', 'seed');
   }
+  /** Warn about names used twice: the lists, charts and results tell things apart by name. */
+  const warnDuplicateNames = (
+    things: readonly { id: string; name: string }[],
+    what: string,
+    pathOf: (id: string) => string,
+  ): void => {
+    for (const d of duplicateNames(things)) {
+      warning(`${d.count} ${what} are named "${d.name}". Give each its own name so they can be told apart.`, pathOf(d.id));
+    }
+  };
   if (!finite(project.targetDay) || project.targetDay <= 0) {
     error('The target finish must be a day above 0.', 'project.targetDay');
   }
@@ -227,8 +258,10 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
   for (const id of duplicates(processes.map((p) => p.id))) {
     error(`More than one process has the id "${id}".`, `processes.${id}`);
   }
+  warnDuplicateNames(processes, 'processes', (id) => `processes.${id}.name`);
   for (const proc of processes) {
     const base = `processes.${proc.id}`;
+    warnDuplicateNames(proc.stages, `stages of "${proc.name}"`, (id) => `${base}.stages.${id}.name`);
     if (proc.stages.length === 0) {
       error(`Process "${proc.name}" has no stages.`, `${base}.stages`);
     }
@@ -289,6 +322,7 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
   for (const id of duplicates(project.deliverables.map((d) => d.id))) {
     error(`More than one deliverable has the id "${id}".`, `deliverables.${id}`);
   }
+  warnDuplicateNames(project.deliverables, 'deliverables', (id) => `deliverables.${id}.name`);
   for (const d of project.deliverables) {
     const base = `deliverables.${d.id}`;
     const proc = processById.get(d.processId);
@@ -361,45 +395,70 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
         add(key(upstream.id, from), key(d.id, to));
       }
     }
-    const state = new Map<string, 1 | 2>();
-    const inCycle = new Set<string>();
+    // Each cycle is one strongly connected component of that graph with more
+    // than one stage in it (Tarjan's algorithm, without recursion).
+    const index = new Map<string, number>();
+    const low = new Map<string, number>();
+    const onStack = new Set<string>();
+    const path: string[] = [];
+    const cycles: string[][] = [];
+    let counter = 0;
     for (const start of owner.keys()) {
-      if (state.has(start)) continue;
-      // Iterative depth-first search with an explicit path.
-      const stack: { node: string; next: number }[] = [{ node: start, next: 0 }];
-      state.set(start, 1);
-      while (stack.length > 0) {
-        const top = stack[stack.length - 1];
-        if (!top) break;
+      if (index.has(start)) continue;
+      const work: { node: string; next: number }[] = [{ node: start, next: 0 }];
+      index.set(start, counter);
+      low.set(start, counter++);
+      path.push(start);
+      onStack.add(start);
+      while (work.length > 0) {
+        const top = work[work.length - 1] as { node: string; next: number };
         const out = edges.get(top.node) ?? [];
         const target = out[top.next];
-        if (target === undefined) {
-          state.set(top.node, 2);
-          stack.pop();
+        if (target !== undefined) {
+          top.next += 1;
+          if (!index.has(target)) {
+            index.set(target, counter);
+            low.set(target, counter++);
+            path.push(target);
+            onStack.add(target);
+            work.push({ node: target, next: 0 });
+          } else if (onStack.has(target)) {
+            low.set(top.node, Math.min(low.get(top.node) as number, index.get(target) as number));
+          }
           continue;
         }
-        top.next += 1;
-        const seen = state.get(target);
-        if (seen === 1) {
-          const from = stack.findIndex((f) => f.node === target);
-          for (const f of stack.slice(Math.max(0, from))) {
-            const o = owner.get(f.node);
-            if (o !== undefined) inCycle.add(o);
+        work.pop();
+        const parent = work[work.length - 1];
+        if (parent) low.set(parent.node, Math.min(low.get(parent.node) as number, low.get(top.node) as number));
+        if (low.get(top.node) === index.get(top.node)) {
+          const members: string[] = [];
+          for (;;) {
+            const node = path.pop() as string;
+            onStack.delete(node);
+            members.push(node);
+            if (node === top.node) break;
           }
-        } else if (seen === undefined) {
-          state.set(target, 1);
-          stack.push({ node: target, next: 0 });
+          if (members.length > 1) cycles.push(members);
         }
       }
     }
-    if (inCycle.size > 0) {
-      const names = [...inCycle].map((id) => `"${deliverableById.get(id)?.name ?? id}"`);
-      for (const id of inCycle) {
-        error(
-          `Dependency cycle: ${names.join(', ')} wait on each other and would never finish.`,
-          `deliverables.${id}.dependsOn`,
-        );
-      }
+    const order = new Map(project.deliverables.map((d, i) => [d.id, i]));
+    const reported = cycles
+      .map((members) =>
+        [...new Set(members.map((m) => owner.get(m) as string))].sort(
+          (x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0),
+        ),
+      )
+      .sort((x, y) => (order.get(x[0] as string) ?? 0) - (order.get(y[0] as string) ?? 0));
+    for (const ids of reported) {
+      const names = ids.map((id) => `"${deliverableById.get(id)?.name ?? id}"`);
+      // A single deliverable can only loop through a dependency on itself,
+      // which is already reported as "depends on itself".
+      if (ids.length < 2) continue;
+      error(
+        `Dependency cycle: ${names.join(', ')} wait on each other and would never finish.`,
+        `deliverables.${ids[0]}.dependsOn`,
+      );
     }
   }
 
@@ -407,6 +466,7 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
   for (const id of duplicates(project.milestones.map((m) => m.id))) {
     error(`More than one milestone has the id "${id}".`, `milestones.${id}`);
   }
+  warnDuplicateNames(project.milestones, 'milestones', (id) => `milestones.${id}.name`);
   for (const m of project.milestones) {
     const base = `milestones.${m.id}`;
     if (m.conditions.length === 0) {
@@ -432,6 +492,8 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
   for (const id of duplicates(org.groups.map((g) => g.id))) {
     error(`More than one group has the id "${id}".`, `org.groups.${id}`);
   }
+  warnDuplicateNames(org.groups, 'groups', (id) => `org.groups.${id}.name`);
+  warnDuplicateNames(org.people, 'people', (id) => `org.people.${id}.name`);
   const roots = org.groups.filter((g) => g.parentId === null);
   if (roots.length === 0) {
     error('The organization has no top group (a group with no parent).', 'org.groups');
@@ -487,10 +549,13 @@ export function validateScenario(scenario: Scenario): ValidationIssue[] {
       error(`${p.name}: allocation must be above 0% and at most 100%.`, `${base}.allocation`);
     }
     if (!finite(p.level) || p.level <= 0) error(`${p.name}: level must be above 0.`, `${base}.level`);
-    nonNegative(p.variability, `${p.name}: variability`, `${base}.variability`);
+    // Not allowed above the engine's cap, so the stored value is the one simulated.
     if (finite(p.variability) && p.variability > MAX_VARIABILITY) {
-      warning(`${p.name}: variability above ${MAX_VARIABILITY} is read as ${MAX_VARIABILITY}.`, `${base}.variability`);
-    }
+      error(
+        `${p.name}: variability must be at most ${MAX_VARIABILITY}. The simulation uses nothing higher, so a larger value would not be what is run.`,
+        `${base}.variability`,
+      );
+    } else nonNegative(p.variability, `${p.name}: variability`, `${base}.variability`);
     nonNegative(p.errorFactor, `${p.name}: error factor`, `${base}.errorFactor`);
     nonNegative(p.costPerDay, `${p.name}: cost per day`, `${base}.costPerDay`);
   }

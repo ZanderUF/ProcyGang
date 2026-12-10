@@ -3,9 +3,7 @@
  * event loop can deliver a cancel message (in the worker) or handle input
  * (on the main thread). Used by both batchWorker.ts and the fallback.
  */
-// runSimulation (a run without recorded segments) is not exported from the engine index yet, hence the one deep import.
-import { runSimulation } from '../../engine/simulate';
-import { toSummary } from '../../engine';
+import { runSimulation, toSummary } from '../../engine';
 import type { RunSummary, Scenario } from '../../engine';
 
 export interface ChunkHooks {

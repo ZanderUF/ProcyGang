@@ -14,7 +14,18 @@ import {
   formatTarget,
 } from './format';
 import type { PanelMetricKey } from './format';
-import { batchCsv, batchJsonSummary, loadBySkill, metricLabel, nearestRun, runValue, topWaits, worstRun } from './logic';
+import {
+  batchCsv,
+  batchJsonSummary,
+  loadBySkill,
+  metricLabel,
+  nearestRun,
+  openRunBlocker,
+  runValue,
+  topWaits,
+  worstRun,
+} from './logic';
+import { useResultsStore } from './resultsStore';
 import type { BatchEntry } from './resultsStore';
 
 const OVERLOAD = 0.9;
@@ -268,6 +279,9 @@ interface OpenRunProps {
 export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps) {
   const seed = useRunStore((s) => s.seed);
   const setSeed = useRunStore((s) => s.setSeed);
+  const batchSize = useResultsStore((s) => s.batchSize);
+  const running = useResultsStore((s) => s.status === 'running');
+  const runBatch = useResultsStore((s) => s.runBatch);
   const stats = entry.stats[metric];
   const summaries = entry.result.summaries;
   const picks = useMemo(() => {
@@ -278,6 +292,7 @@ export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps)
       { id: 'worst', label: 'Worst run', run: worstRun(summaries, metric) },
     ];
   }, [stats, summaries, metric]);
+  const blocker = openRunBlocker(stale, entry.restored);
 
   return (
     <section className="res-section" aria-labelledby="res-open-title">
@@ -287,13 +302,28 @@ export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps)
       <p className="res-note">
         Picked by <b>{metricLabel(scenario, metric)}</b>, the metric chosen under Distribution.
       </p>
+      {blocker !== null ? (
+        <div className="res-stale res-open-blocked">
+          <span id="res-open-why">{blocker}</span>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={running}
+            onClick={() => runBatch(scenario.id, batchSize)}
+          >
+            {running ? 'Batch running…' : `Re-run batch of ${formatInt(batchSize)}`}
+          </button>
+        </div>
+      ) : null}
       <div className="res-open-buttons">
         {picks.map((pick) => (
           <button
             key={pick.id}
             type="button"
             className="btn res-open-btn"
-            disabled={!pick.run || stale || entry.restored}
+            disabled={!pick.run || blocker !== null}
+            aria-describedby={blocker !== null ? 'res-open-why' : undefined}
+            title={blocker ?? undefined}
             aria-pressed={pick.run !== null && pick.run.seed === seed}
             onClick={() => {
               if (pick.run) setSeed(pick.run.seed);
@@ -301,19 +331,16 @@ export function OpenRunSection({ scenario, entry, metric, stale }: OpenRunProps)
           >
             <span>{pick.label}</span>
             <span className="res-open-detail">
-              {pick.run ? formatMetricShort(metric, runValue(pick.run, metric)) : 'none'}
+              {pick.run
+                ? formatMetricShort(metric, runValue(pick.run, metric))
+                : blocker !== null
+                  ? 're-run to open'
+                  : 'none'}
             </span>
             {pick.run ? <span className="res-open-detail">seed {pick.run.seed}</span> : null}
           </button>
         ))}
       </div>
-      {stale ? (
-        <p className="res-note">Re-run the batch first: these runs belong to the scenario before it was edited.</p>
-      ) : entry.restored ? (
-        <p className="res-note">
-          Re-run the batch to pick runs: these results were restored from your last session without their single runs.
-        </p>
-      ) : null}
       <div className="res-open-foot">
         <span className="res-note">
           {seed === null ? `Flow map shows the default seed (${scenario.seed}).` : `Flow map shows seed ${seed}.`}

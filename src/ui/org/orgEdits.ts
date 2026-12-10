@@ -2,8 +2,8 @@
  * Pure, immutable edits to a scenario's organization. Edits that change the
  * structure mark the organization as 'custom' (no longer a preset).
  */
-import type { Group, GroupKind, Organization, Person, Scenario } from '../../engine/types';
-import { newId } from '../../model';
+import type { Group, GroupKind, OrgEffects, Organization, Person, Scenario } from '../../engine/types';
+import { markManual, newId } from '../../model';
 
 function withOrg(s: Scenario, org: Organization, structural: boolean): Scenario {
   return { ...s, org: structural ? { ...org, preset: 'custom' } : org };
@@ -12,6 +12,9 @@ function withOrg(s: Scenario, org: Organization, structural: boolean): Scenario 
 /** Fields of a person that do not change the structure (presets keep them). */
 const IDENTITY_FIELDS: readonly (keyof Person)[] = ['name', 'level', 'variability', 'errorFactor', 'costPerDay'];
 
+/** Fields of a person whose source is recorded (see `Scenario.sources`). */
+const INPUT_FIELDS: readonly (keyof Person)[] = ['level', 'variability', 'errorFactor', 'allocation', 'costPerDay'];
+
 export function patchPerson(s: Scenario, id: string, patch: Partial<Omit<Person, 'id'>>): Scenario {
   const current = s.org.people.find((p) => p.id === id);
   if (!current) return s;
@@ -19,7 +22,18 @@ export function patchPerson(s: Scenario, id: string, patch: Partial<Omit<Person,
   if (keys.every((k) => patch[k as keyof typeof patch] === current[k])) return s;
   const structural = keys.some((k) => !IDENTITY_FIELDS.includes(k));
   const people = s.org.people.map((p) => (p.id === id ? { ...p, ...patch } : p));
-  return withOrg(s, { ...s.org, people }, structural);
+  // The numbers of a person are model inputs with a recorded source; a changed one is now a manual entry.
+  const inputs = keys.filter((k) => INPUT_FIELDS.includes(k) && patch[k as keyof typeof patch] !== current[k]);
+  return markManual(
+    withOrg(s, { ...s.org, people }, structural),
+    inputs.map((k) => `org.people.${id}.${k}`),
+  );
+}
+
+/** Set the strength of one organization effect, and record it as a manual entry. */
+export function setEffect(s: Scenario, key: keyof OrgEffects, value: number): Scenario {
+  if (s.effects[key] === value) return s;
+  return markManual({ ...s, effects: { ...s.effects, [key]: value } }, [`org.effects.${key}`]);
 }
 
 /**

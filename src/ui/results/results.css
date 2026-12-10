@@ -75,7 +75,12 @@
   font-size: 13px;
   line-height: 20px;
 }
+/* Text buttons are at least 24 x 24 px to hit, whatever their text. */
 .res-obj-label {
+  display: inline-flex;
+  align-items: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -104,7 +109,9 @@
 .res-people { gap: 4px; }
 .res-expander {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  min-width: 24px;
+  min-height: 24px;
   gap: 5px;
   padding: 0;
   border: 0;
@@ -217,6 +224,8 @@
 .res-open-btn[aria-pressed='true'] { border: 2px solid var(--select); padding: 5px 3px; font-weight: 600; }
 .res-open-detail { display: block; font-family: var(--font-mono); font-size: 11px; line-height: 16px; font-weight: 400; color: var(--muted); }
 .res-open-btn:disabled .res-open-detail { color: inherit; }
+/* Why the buttons below are off, with the way out. */
+.res-open-blocked { align-items: flex-start; font-size: 12px; line-height: 16px; }
 .res-open-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* Compare */
@@ -238,7 +247,10 @@
 .res-table tbody tr:hover { background: var(--ground); }
 .res-table tbody tr.is-active { background: var(--ground); box-shadow: inset 3px 0 0 var(--ink); }
 .res-variant {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
@@ -259,7 +271,7 @@
 .res-legend-name { min-width: 0; overflow-wrap: anywhere; }
 
 /* Export */
-.res-details summary { cursor: pointer; font-size: 13px; line-height: 20px; border-radius: 3px; }
+.res-details summary { cursor: pointer; font-size: 13px; line-height: 24px; min-height: 24px; border-radius: 3px; }
 .res-details[open] { display: flex; flex-direction: column; gap: 12px; }
 .res-details[open] summary { margin-bottom: 10px; }
 .res-export-block { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }

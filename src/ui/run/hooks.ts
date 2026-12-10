@@ -20,18 +20,20 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
 }
 
 /**
- * Width of an element's content box (inside its padding and any scrollbar),
+ * Size of an element's content box (inside its padding and any scrollbar),
  * measured before the first paint and kept up to date. 0 until measured.
  */
-export function useContentWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
+export function useContentSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } {
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const measure = () => {
       const style = getComputedStyle(el);
-      const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-      setWidth(Math.max(0, Math.floor(el.clientWidth - padding)));
+      const px = (value: string) => parseFloat(value) || 0;
+      const width = Math.max(0, Math.floor(el.clientWidth - px(style.paddingLeft) - px(style.paddingRight)));
+      const height = Math.max(0, Math.floor(el.clientHeight - px(style.paddingTop) - px(style.paddingBottom)));
+      setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -39,7 +41,12 @@ export function useContentWidth(ref: RefObject<HTMLElement | null>): number {
     observer.observe(el);
     return () => observer.disconnect();
   }, [ref]);
-  return width;
+  return size;
+}
+
+/** Width of an element's content box. See `useContentSize`. */
+export function useContentWidth(ref: RefObject<HTMLElement | null>): number {
+  return useContentSize(ref).width;
 }
 
 export interface PlacedLabel<T> {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Deliverable, ItemSnapshot, RunResult, Scenario, Snapshot, StageDays, StageKind } from '../../engine';
-import { CHIP_H, ST_H, TOKEN, fitFlags, flagWidth, traySlot } from './layout';
+import { CHIP_H, TOKEN, fitFlags, flagWidth, traySlot } from './layout';
 import type { LaneLayout, MapLayout, StationBox } from './layout';
 import {
   STAGE_KIND_LABEL,
@@ -15,6 +15,7 @@ import {
   waitOf,
   weekOf,
 } from './runData';
+import { formatDeadline, formatDeadlineShort } from '../results/format';
 import type { MilestoneForecast } from './runData';
 import type { Overlay } from './runStore';
 
@@ -81,6 +82,22 @@ export function countsText(c: StageCounts, kind: StageKind): string {
   if (c.queued > 0) parts.push(`${c.queued} in queue`);
   if (c.blocked > 0) parts.push(`${c.blocked} blocked`);
   return parts.length > 0 ? parts.join(' · ') : 'empty';
+}
+
+/**
+ * The same counts as marks and numbers, in the order of `countsText`: each is
+ * the token state from the legend, so the caption fits a station of any width.
+ */
+export function countsMarks(c: StageCounts, kind: StageKind): { state: ItemSnapshot['state']; count: number; words: string }[] {
+  const marks: { state: ItemSnapshot['state']; count: number; words: string }[] = [];
+  if (c.active > 0) marks.push({ state: 'active', count: c.active, words: `${c.active} being worked on` });
+  if (c.waiting > 0) {
+    marks.push({ state: 'waiting', count: c.waiting, words: `${c.waiting} ${kind === 'gate' ? 'in approval' : 'on lead time'}` });
+  }
+  if (c.handoff > 0) marks.push({ state: 'handoff', count: c.handoff, words: `${c.handoff} in hand-off` });
+  if (c.queued > 0) marks.push({ state: 'queued', count: c.queued, words: `${c.queued} in the queue` });
+  if (c.blocked > 0) marks.push({ state: 'blocked', count: c.blocked, words: `${c.blocked} blocked by a dependency` });
+  return marks;
 }
 
 function countsLong(c: StageCounts, kind: StageKind): string {
@@ -220,7 +237,7 @@ interface FlagInfo {
   name: string;
   reached: boolean;
   when: string;
-  /** Batch figure and target, when there are any: "P80 wk 25 / target wk 20". */
+  /** Batch figure and target, when there are any: "P80 wk 25 / target end of week 20". */
   outlook: string;
   title: string;
 }
@@ -248,7 +265,8 @@ function LaneHeader({
     const f = forecast[id];
     const parts: string[] = [];
     if (f?.day !== undefined) parts.push(Number.isFinite(f.day) ? `${f.label} wk ${weekOf(f.day)}` : `${f.label} never`);
-    if (f?.target !== undefined) parts.push(`target wk ${weekOf(f.target)}`);
+    // Targets are deadlines: the same words as the scrubber and the results panel.
+    if (f?.target !== undefined) parts.push(`target ${formatDeadlineShort(f.target)}`);
     const here =
       reached && day !== undefined
         ? `reached in this run on day ${formatDays(day)} (week ${weekOf(day)})`
@@ -260,7 +278,7 @@ function LaneHeader({
         ? Number.isFinite(f.day)
           ? ` Batch ${f.label}: week ${weekOf(f.day)}.`
           : ` Batch ${f.label}: not reached.`
-        : '') + (f?.target !== undefined ? ` Target: week ${weekOf(f.target)}.` : '');
+        : '') + (f?.target !== undefined ? ` Target: ${formatDeadline(f.target)}.` : '');
     flags.push({
       id,
       name: milestone.name,
@@ -335,7 +353,7 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, runBottlenec
 
   return (
     <div
-      className={stationH > ST_H ? 'rv-map rv-map-narrow' : 'rv-map'}
+      className={`rv-map${layout.narrow ? ' rv-map-narrow' : ''}${layout.squeeze > 0 ? ' rv-map-compact' : ''}`}
       style={{ width: layout.width, height: layout.height }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onSelect(null);
@@ -443,7 +461,8 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, runBottlenec
             const sentBack = rework.sentBack[st.key] ?? 0;
             const received = rework.received[st.key] ?? 0;
             let sub: string;
-            if (overlay === 'wait') sub = `${waitWord(kind)} ${formatDays(figure)} d so far`;
+            // Squeezed lanes have one line for the caption: "so far" is dropped there (the tooltip has it).
+            if (overlay === 'wait') sub = `${waitWord(kind)} ${formatDays(figure)} d${layout.squeeze > 0 ? '' : ' so far'}`;
             else if (overlay === 'utilization') sub = c.people.length > 0 ? c.people.join(', ') : c.waiting > 0 ? 'nobody needed' : 'nobody';
             else if (overlay === 'defects') {
               // The engine does not record which stage introduced each defect. What a run shows is
@@ -462,6 +481,8 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, runBottlenec
               (sentBack > 0 || received > 0
                 ? ` Rework so far: sent work back ${sentBack} times, had work returned to it ${received} times.`
                 : '');
+            const marks = countsMarks(c, kind);
+            const tokenKind = lane.process.kind === 'hardware' ? 'rv-token-hw' : 'rv-token-sw';
             const style: CSSProperties = { left: st.x, top: st.y, width: ST_W, height: stationH };
             const chipStyle: CSSProperties = { left: st.x - 8, top: lane.chipY, width: ST_W + 16, height: CHIP_H };
             return (
@@ -476,7 +497,24 @@ export function FlowMap({ scenario, run, layout, snapshot, overlay, runBottlenec
                 >
                   {kind !== 'work' ? <span className="rv-kind">{STAGE_KIND_LABEL[kind]}</span> : null}
                   <span className="rv-station-name">{st.stage.name}</span>
-                  <span className="rv-station-sub mono">{sub}</span>
+                  {overlay === 'queues' && marks.length > 0 ? (
+                    <span className="rv-counts mono" aria-hidden="true">
+                      {marks.map((m) => (
+                        <span key={m.state} className="rv-count" title={m.words}>
+                          <span className={`rv-tok ${tokenKind} rv-token-${m.state}`} />
+                          {m.count}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="rv-station-sub mono" title={sub}>
+                      {sub}
+                    </span>
+                  )}
+                  {/* On keyboard focus, where no tooltip appears: the caption in full. */}
+                  <span className="rv-station-tip" aria-hidden="true">
+                    {overlay === 'queues' ? countsLong(c, kind) : sub}
+                  </span>
                   {overlay === 'wait' ? (
                     <span className="rv-waitbar" aria-hidden="true">
                       <span style={{ width: `${maxWait > 0 ? Math.min(100, Math.max(figure > 0 ? 3 : 0, (figure / maxWait) * 100)) : 0}%` }} />

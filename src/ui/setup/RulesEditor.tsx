@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import type { AssignmentPolicy, StageKind } from '../../engine/types';
-import { NumberField, SelectField, formatNumber, plural } from '../components';
-import { patchStage, setReworkTarget } from './setupEdits';
+import { NumberField, ScrollArea, SelectField, formatNumber, plural } from '../components';
+import { patchRules, patchStage, setReworkTarget } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
 import type { EditorProps } from './shared';
 
@@ -41,12 +41,13 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
             value={rules.assignment}
             options={POLICIES}
             hint={policy?.note}
-            onChange={(assignment) => update((s) => ({ ...s, rules: { ...s.rules, assignment } }))}
+            onChange={(assignment) => update((s) => patchRules(s, { assignment }))}
           />
           <NumberField
             label="Items per person at once"
             min={1}
             max={10}
+            integer
             step={1}
             value={rules.wipPerPerson}
             error={issueAt(issues, 'rules.wipPerPerson')}
@@ -55,21 +56,27 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
                 ? '1 = no multitasking'
                 : `Each extra item slows a person by ${formatNumber(effects.multitaskPenalty * 100, 0)}% (multitasking penalty)`
             }
-            onCommit={(n) => update((s) => ({ ...s, rules: { ...s.rules, wipPerPerson: Math.max(1, Math.round(n)) } }))}
+            onCommit={(n) => update((s) => patchRules(s, { wipPerPerson: Math.max(1, Math.round(n)) }))}
           />
         </div>
       </div>
-      <div className="table-wrap">
-        <table className="table">
+      <ScrollArea className="table-wrap" label="Rules of every stage">
+        <table className="table table-rules">
           <caption className="sr-only">Rules of every stage, by process</caption>
           <thead>
             <tr>
               <th scope="col">Stage</th>
               <th scope="col">Kind</th>
               <th scope="col">Done by</th>
-              <th scope="col">Catches each defect with probability</th>
-              <th scope="col">On a caught defect, rework from</th>
-              <th scope="col">Items at once (WIP limit)</th>
+              <th scope="col" title="Chance that this stage catches each defect on the item">
+                Chance to catch each defect
+              </th>
+              <th scope="col" title="Where the item goes back to when a defect is caught here">
+                On a caught defect, rework from
+              </th>
+              <th scope="col" title="Most items in this stage at once. Empty = no limit.">
+                Items at once (WIP limit)
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -107,7 +114,7 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
                               : `one person: ${stage.skill ?? 'no skill set'}`}
                         </span>
                       </td>
-                      <td style={{ width: 150 }}>
+                      <td style={{ width: 104 }}>
                         {checks ? (
                           <NumberField
                             label={`Catch probability of ${stage.name} in ${proc.name}`}
@@ -123,7 +130,7 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
                           <span className="cell-text muted">does not check</span>
                         )}
                       </td>
-                      <td style={{ minWidth: 180 }}>
+                      <td style={{ minWidth: 150 }}>
                         {checks ? (
                           <SelectField
                             label={`Rework target of ${stage.name} in ${proc.name}`}
@@ -140,13 +147,15 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
                           <span className="cell-text muted">–</span>
                         )}
                       </td>
-                      <td style={{ width: 150 }}>
+                      <td style={{ width: 96 }}>
                         <NumberField
                           label={`WIP limit of ${stage.name} in ${proc.name}`}
                           hideLabel
                           min={1}
+                          max={1000}
+                          integer
                           step={1}
-                          placeholder="no limit"
+                          placeholder="none"
                           value={stage.wipLimit}
                           error={issueAt(issues, `${sp}.wipLimit`)}
                           onCommit={(n) =>
@@ -162,7 +171,7 @@ export function RulesEditor({ scenario, issues, update }: EditorProps) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       <div className="card">
         <h3 className="section-title">What the model does not have yet</h3>
         <div className="muted">

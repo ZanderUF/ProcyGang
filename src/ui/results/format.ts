@@ -3,6 +3,7 @@
  * week; day 0 is in week 1.
  */
 import type { MetricKey, OrgPreset } from '../../engine';
+import { deadlineLabel, deadlineLabelShort } from '../components/labels';
 
 export const NO_VALUE = '–';
 
@@ -61,18 +62,16 @@ export function weekOf(day: number): number {
  * 11 no longer carries the same label as a target it missed.
  */
 export function formatDeadline(day: number): string {
-  if (Number.isNaN(day)) return NO_VALUE;
-  if (!Number.isFinite(day)) return 'never';
-  if (day > 0 && day % 5 === 0) return `end of week ${day / 5} (day ${day})`;
-  return `day ${trimmed(day, 1)} (week ${weekOf(day)})`;
+  return deadlineLabel(day);
 }
 
-/** Short deadline for axis labels: "end wk 10", "day 52". */
+/**
+ * Deadline without the day in brackets, for labels with little room: "end of
+ * week 10", "day 52". The same words as `formatDeadline`, so a deadline reads
+ * the same on the flow map, the scrubber and in this panel.
+ */
 export function formatDeadlineShort(day: number): string {
-  if (Number.isNaN(day)) return NO_VALUE;
-  if (!Number.isFinite(day)) return 'never';
-  if (day > 0 && day % 5 === 0) return `end wk ${day / 5}`;
-  return `day ${trimmed(day, 1)}`;
+  return deadlineLabelShort(day);
 }
 
 /** "week 21". A day that never comes (Infinity) is "never". */
@@ -165,7 +164,7 @@ export function formatTarget(key: PanelMetricKey, value: number): string {
   return metricUnit(key) === 'days' ? formatDeadline(value) : formatMetric(key, value);
 }
 
-/** Short target for axis labels: "end wk 10". */
+/** Short target for axis labels: "end of week 10". */
 export function formatTargetShort(key: PanelMetricKey, value: number): string {
   return metricUnit(key) === 'days' ? formatDeadlineShort(value) : formatMetricShort(key, value);
 }

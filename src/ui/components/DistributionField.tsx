@@ -13,6 +13,9 @@ export interface DistributionFieldProps {
   error?: string;
 }
 
+/** Largest effort or lead time a field takes, in days: 40 working years. */
+export const MAX_ESTIMATE_DAYS = 10_000;
+
 const KINDS = [
   { value: 'fixed', label: 'Fixed' },
   { value: 'triangular', label: 'Three-point' },
@@ -37,6 +40,7 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
             label="Value"
             width={72}
             min={0}
+            max={MAX_ESTIMATE_DAYS}
             step={0.5}
             value={value.value}
             onCommit={(v) => onChange({ ...value, value: v })}
@@ -48,6 +52,7 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
               label="Minimum"
               width={72}
               min={0}
+              max={MAX_ESTIMATE_DAYS}
               step={0.5}
               value={value.min}
               onCommit={(v) => onChange({ ...value, min: v })}
@@ -56,6 +61,7 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
               label="Most likely"
               width={72}
               min={0}
+              max={MAX_ESTIMATE_DAYS}
               step={0.5}
               value={value.mode}
               onCommit={(v) => onChange({ ...value, mode: v })}
@@ -64,6 +70,7 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
               label="Maximum"
               width={72}
               min={0}
+              max={MAX_ESTIMATE_DAYS}
               step={0.5}
               value={value.max}
               onCommit={(v) => onChange({ ...value, max: v })}
@@ -76,6 +83,7 @@ export function DistributionField({ label, value, onChange, unit, error }: Distr
               label="Median"
               width={72}
               min={0}
+              max={MAX_ESTIMATE_DAYS}
               step={0.5}
               value={value.median}
               onCommit={(v) => onChange({ ...value, median: v })}

@@ -22,11 +22,6 @@ describe('sample scenario tuning', () => {
   }
   const score = (p: PresetName) => results[p].score.total;
   const mean = (p: PresetName, key: string) => results[p].stats[key]!.mean;
-  const skillLoad = (p: PresetName): Record<string, number> => {
-    const sums: Record<string, number[]> = {};
-    for (const person of scenarios[p].org.people) (sums[person.skill] ??= []).push(results[p].meanUtilization[person.id]!);
-    return Object.fromEntries(Object.entries(sums).map(([skill, v]) => [skill, v.reduce((a, b) => a + b, 0) / v.length]));
-  };
 
   it('every preset validates cleanly', () => {
     for (const preset of PRESET_NAMES) expect(validateScenario(scenarios[preset])).toEqual([]);
@@ -34,13 +29,15 @@ describe('sample scenario tuning', () => {
 
   it('the product team scores best and the matrix worst, both mid-range', () => {
     expect(score('product')).toBeGreaterThan(68);
-    expect(score('product')).toBeLessThan(88);
+    expect(score('product')).toBeLessThan(86);
     expect(score('matrix')).toBeGreaterThan(30);
     expect(score('matrix')).toBeLessThan(55);
-    for (const preset of ['hybrid', 'functional'] as const) {
-      expect(score(preset)).toBeLessThan(score('product') - 5);
-      expect(score(preset)).toBeGreaterThan(score('matrix') + 5);
-    }
+  });
+
+  it('the hybrid sits visibly between the product team and the functional organization', () => {
+    expect(score('hybrid')).toBeLessThan(score('product') - 3);
+    expect(score('hybrid')).toBeGreaterThan(score('functional') + 3);
+    expect(score('functional')).toBeGreaterThan(score('matrix') + 10);
   });
 
   it('no objective is pinned at 0 or 100 in every preset except quality', () => {
@@ -50,38 +47,53 @@ describe('sample scenario tuning', () => {
     }
   });
 
+  it('the load objective is met by the product team and not by the others', () => {
+    const load = (p: PresetName) => results[p].score.objectives.find((o) => o.id === 'obj-load')!.score;
+    const onTarget = (p: PresetName) => results[p].probOnTarget['obj-load']!;
+    expect(load('product')).toBeGreaterThan(92);
+    expect(onTarget('product')).toBeGreaterThan(0.72);
+    expect(onTarget('product')).toBeLessThan(0.95);
+    for (const preset of ['functional', 'matrix', 'hybrid'] as const) {
+      expect(load(preset), preset).toBeLessThan(92);
+      expect(load(preset), preset).toBeGreaterThan(50);
+      expect(onTarget(preset), preset).toBeGreaterThan(0.3);
+      expect(onTarget(preset), preset).toBeLessThan(onTarget('product') - 0.08);
+    }
+  });
+
   it('targets are reachable but not easy in the default matrix organization', () => {
     const odds = results.matrix.probOnTarget;
     expect(odds['obj-prototype']).toBeGreaterThan(0.15);
     expect(odds['obj-prototype']).toBeLessThan(0.6);
-    expect(results.matrix.probOnSchedule).toBeGreaterThan(0.1);
-    expect(results.matrix.probOnSchedule).toBeLessThan(0.6);
+    expect(results.matrix.probOnSchedule).toBeGreaterThan(0.05);
+    expect(results.matrix.probOnSchedule).toBeLessThan(0.4);
     expect(results.product.probOnSchedule).toBeGreaterThan(results.matrix.probOnSchedule + 0.2);
     expect(results.matrix.probOnBudget).toBeGreaterThan(0.1);
     expect(results.matrix.probOnBudget).toBeLessThan(0.6);
   });
 
-  it('firmware is the busiest function, at about three quarters of the run; nobody is idle', () => {
+  it('in a product team most people are busy 50-85% of the run; the test engineer works in bursts', () => {
+    const busy = results.product.meanUtilization;
+    const people = scenarios.product.org.people;
+    const inRange = people.filter((p) => busy[p.id]! >= 0.5 && busy[p.id]! <= 0.85);
+    expect(inRange.length).toBeGreaterThanOrEqual(7);
     for (const preset of PRESET_NAMES) {
-      const load = skillLoad(preset);
-      const busiest = Object.keys(load).sort((a, b) => load[b]! - load[a]!)[0];
-      expect(busiest, preset).toBe('firmware');
-      expect(load['firmware'], preset).toBeGreaterThan(0.65);
-      expect(load['firmware'], preset).toBeLessThan(0.95);
       for (const person of scenarios[preset].org.people) {
-        expect(results[preset].meanUtilization[person.id], `${preset} ${person.name}`).toBeGreaterThan(0.08);
+        const share = results[preset].meanUtilization[person.id]!;
+        expect(share, `${preset} ${person.name}`).toBeGreaterThan(person.skill === 'test' ? 0.15 : 0.42);
+        expect(share, `${preset} ${person.name}`).toBeLessThan(0.85);
       }
     }
   });
 
-  it('work visibly queues for the firmware engineers and for the systems engineer', () => {
+  it('work visibly queues for the firmware and the electrical engineers', () => {
     for (const preset of PRESET_NAMES) {
       const days = results[preset].meanStageDays!;
       const queued = Object.entries(days)
         .filter(([, d]) => d.queued >= 15)
         .map(([key]) => key);
       expect(queued.length, preset).toBeGreaterThanOrEqual(2);
-      expect(results[preset].bottleneck, preset).toMatch(/^(fw\/fw-(code|review)|hw-mech\/me-req)$/);
+      expect(results[preset].bottleneck, preset).toMatch(/^(fw\/fw-(spec|code|review)|hw-mech\/me-check|hw-board\/hw-schematic)$/);
       // the bottleneck is a queue for people, never the stage that only waits on a dependency
       expect(days[results[preset].bottleneck!]!.queued).toBeGreaterThan(days[results[preset].bottleneck!]!.blocked);
     }
@@ -93,23 +105,25 @@ describe('sample scenario tuning', () => {
     expect(cause('product').handoff).toBe(0);
     expect(cause('matrix').handoff).toBeGreaterThan(5);
     expect(cause('functional').handoff).toBeGreaterThan(cause('matrix').handoff * 1.2);
-    // approvals: 1, 2 and 3 levels; the hybrid team approves its own hardware gates
+    // the hybrid team hands off only to and from its two pooled specialists
+    expect(cause('hybrid').handoff).toBeLessThan(cause('functional').handoff * 0.9);
+    // approvals: 1, 2 and 3 levels; the hybrid team approves its own hardware and firmware gates
     expect(cause('functional').approval).toBeGreaterThan(cause('product').approval * 1.5);
     expect(cause('matrix').approval).toBeGreaterThan(cause('functional').approval * 1.2);
     expect(cause('hybrid').approval).toBeLessThan(cause('functional').approval * 0.85);
     // shared specialists: the systems and test engineers are held longer than they work
     const held = (p: PresetName, id: string) => results[p].meanCommitted![id]! / results[p].meanUtilization[id]!;
     expect(held('product', 'p-systems-1')).toBeCloseTo(1, 6);
-    expect(held('functional', 'p-systems-1')).toBeGreaterThan(1.2);
+    expect(held('functional', 'p-systems-1')).toBeGreaterThan(1.05);
     expect(held('functional', 'p-test-1')).toBeGreaterThan(1.2);
     // switching cost: the same work takes more working days in a matrix
     expect(cause('matrix').active).toBeGreaterThan(cause('functional').active * 1.08);
     // outcome: first prototype and finish in the order product < hybrid < functional < matrix
     for (const key of ['milestone:first-prototype', 'finishDay']) {
-      expect(mean('product', key)).toBeLessThan(mean('hybrid', key) - 3);
-      expect(mean('hybrid', key)).toBeLessThan(mean('functional', key));
+      expect(mean('product', key)).toBeLessThan(mean('hybrid', key));
+      expect(mean('hybrid', key)).toBeLessThan(mean('functional', key) - 2);
       expect(mean('functional', key)).toBeLessThan(mean('matrix', key) - 3);
     }
-    expect(mean('hybrid', 'milestone:first-prototype')).toBeLessThan(mean('functional', 'milestone:first-prototype') - 2);
+    expect(mean('product', 'finishDay')).toBeLessThan(mean('hybrid', 'finishDay') - 3);
   });
 });

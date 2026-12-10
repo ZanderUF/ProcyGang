@@ -3,7 +3,7 @@ import { approvalLevels } from '../../engine/org';
 import type { Scenario } from '../../engine/types';
 import { applyOrgPreset, validateScenario } from '../../model';
 import { fixtureScenario } from '../setup/fixture';
-import { groupByProject } from '../shell/VariantMenu';
+import { groupByFamily } from '../shell/VariantMenu';
 import {
   addGroup,
   addPerson,
@@ -15,10 +15,11 @@ import {
   patchGroup,
   patchPerson,
   removePerson,
+  setEffect,
   subtreeIds,
   usesMatrixLayout,
 } from './orgEdits';
-import { approvalSummary } from './orgStats';
+import { approvalSummary, countNoun } from './orgStats';
 
 const errors = (s: Scenario) => validateScenario(s).filter((i) => i.level === 'error');
 const person = (s: Scenario, id: string) => s.org.people.find((p) => p.id === id)!;
@@ -217,16 +218,53 @@ describe('approvalSummary', () => {
   });
 });
 
-describe('groupByProject', () => {
-  it('lists variants under their project, in order of first appearance', () => {
+describe('groupByFamily', () => {
+  it('lists variants under the scenario they were copied from, in order of first appearance', () => {
     const a = fixtureScenario();
-    const b = { ...a, id: 'b', name: 'B' };
-    const c = { ...a, id: 'c', name: 'C', project: { ...a.project, name: 'Other' } };
-    const d = { ...a, id: 'd', name: 'D', project: { ...a.project, name: '  ' } };
-    expect(groupByProject([a, c, b, d]).map((g) => [g.project, g.variants.map((v) => v.id)])).toEqual([
-      ['Fixture project', ['fx', 'b']],
-      ['Other', ['c']],
-      ['Unnamed project', ['d']],
-    ]);
+    const b = { ...a, id: 'b', name: 'B', basedOn: a.id };
+    const c = { ...a, id: 'c', name: 'C' };
+    const d = { ...a, id: 'd', name: 'D', basedOn: 'b', project: { ...a.project, name: '  ' } };
+    const groups = groupByFamily([a, c, b, d]);
+    expect(groups.map((g) => g.variants.map((v) => v.id))).toEqual([['fx', 'b', 'd'], ['c']]);
+    expect(groups.map((g) => g.project)).toEqual(['Fixture project', 'Fixture project']);
+    expect(groupByFamily([d])[0]?.project).toBe('Unnamed project');
+  });
+});
+
+describe('recorded sources of people and effects', () => {
+  const recorded = (): Scenario => ({ ...fixtureScenario(), sources: { '*': { source: 'template' } } });
+
+  it('an edited number of a person or an effect becomes a manual entry', () => {
+    let s = recorded();
+    const id = s.org.people[0]!.id;
+    s = patchPerson(s, id, { costPerDay: 1234, name: 'Renamed' });
+    s = patchPerson(s, id, { allocation: 0.4 });
+    s = setEffect(s, 'switchingCost', 0.2);
+    expect(s.effects.switchingCost).toBe(0.2);
+    expect(s.sources).toEqual({
+      '*': { source: 'template' },
+      [`org.people.${id}.costPerDay`]: { source: 'manual' },
+      [`org.people.${id}.allocation`]: { source: 'manual' },
+      'org.effects.switchingCost': { source: 'manual' },
+    });
+  });
+
+  it('a rename, a move or an unchanged value records nothing', () => {
+    const s = recorded();
+    const p = s.org.people[0]!;
+    expect(patchPerson(s, p.id, { name: 'Other' }).sources).toBe(s.sources);
+    expect(patchPerson(s, p.id, { shared: !p.shared }).sources).toBe(s.sources);
+    expect(setEffect(s, 'switchingCost', s.effects.switchingCost)).toBe(s);
+  });
+});
+
+describe('countNoun', () => {
+  it('is singular only for exactly 1', () => {
+    expect(countNoun(1, 'level')).toBe('level');
+    expect(countNoun(0, 'level')).toBe('levels');
+    expect(countNoun(2, 'level')).toBe('levels');
+    expect(countNoun(1.5, 'level')).toBe('levels');
+    expect(countNoun(1, 'person', 'people')).toBe('person');
+    expect(countNoun(3, 'person', 'people')).toBe('people');
   });
 });

@@ -4,8 +4,9 @@
  * in localStorage (see persist.ts) so scores and the comparison survive a
  * reload.
  *
- * One batch runs at a time. `runAll` queues every scenario in the app store
- * and runs them one after another.
+ * One batch runs at a time. `runAll` queues every variant of the active
+ * scenario's family (see `familyOf` in the app store) and runs them one after
+ * another; scenarios of other projects are left alone.
  *
  * The store follows the app store: a batch whose scenario is deleted is
  * cancelled, results of deleted scenarios are dropped, and when only the
@@ -16,7 +17,7 @@ import { create } from 'zustand';
 import { aggregateBatch } from '../../engine';
 import type { BatchResult, MetricStats, Scenario } from '../../engine';
 import { validateScenario } from '../../model';
-import { useAppStore } from '../store';
+import { activeFamily, useAppStore } from '../store';
 import { startBatch } from './batchRunner';
 import type { BatchHandle } from './batchRunner';
 import type { PanelMetricKey } from './format';
@@ -80,7 +81,7 @@ export interface ResultsState {
 
   /** Run a batch of `n` for one scenario. Ignored while another batch is running. */
   runBatch: (scenarioId: string, n: number) => void;
-  /** Run a batch of `n` for every scenario in the app, one after another. */
+  /** Run a batch of `n` for every variant of the active scenario's family, one after another. */
   runAll: (n: number) => void;
   /** Stop the running batch (and the rest of the queue). Earlier results are kept. */
   cancel: () => void;
@@ -179,7 +180,7 @@ export const useResultsStore = create<ResultsState>((set, get) => {
             stats: allMetricStats(scored, result),
             fingerprint,
             scoreFingerprint: scoringFingerprint(scored),
-            profile: causeProfile(result),
+            profile: causeProfile(result, scored),
             both: shareOnScheduleAndBudget(scored, summaries),
             restored: false,
             durationMs: performance.now() - started,
@@ -236,7 +237,7 @@ export const useResultsStore = create<ResultsState>((set, get) => {
     runAll: (n) => {
       if (get().status === 'running') return;
       runQueue(
-        useAppStore.getState().scenarios.map((s) => s.id),
+        activeFamily(useAppStore.getState()).map((s) => s.id),
         n,
         0,
       );

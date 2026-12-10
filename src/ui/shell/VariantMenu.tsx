@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { Scenario } from '../../engine/types';
 import { TextField } from '../components';
-import { useAppStore } from '../store';
+import { scenarioFamilies, useAppStore } from '../store';
 
 const PRESET_LABEL: Record<string, string> = {
   product: 'product team',
@@ -11,23 +11,30 @@ const PRESET_LABEL: Record<string, string> = {
   custom: 'custom structure',
 };
 
-/** Scenarios grouped by the project they describe, in order of first appearance. */
-export function groupByProject(scenarios: readonly Scenario[]): { project: string; variants: Scenario[] }[] {
-  const groups = new Map<string, Scenario[]>();
-  for (const s of scenarios) {
-    const key = s.project.name.trim() || 'Unnamed project';
-    const list = groups.get(key);
-    if (list) list.push(s);
-    else groups.set(key, [s]);
-  }
-  return [...groups].map(([project, variants]) => ({ project, variants }));
+/**
+ * Scenarios grouped into families (a scenario and the variants copied from
+ * it), in order of first appearance: the same grouping the results panel
+ * compares and runs together. The heading is the project the first variant
+ * describes.
+ */
+export function groupByFamily(scenarios: readonly Scenario[]): { key: string; project: string; variants: Scenario[] }[] {
+  return scenarioFamilies(scenarios).map(({ key, variants }) => ({
+    key,
+    project: variants[0]?.project.name.trim() || 'Unnamed project',
+    variants,
+  }));
 }
 
 /**
  * Lists the scenarios to switch between, grouped as project > variants, with
  * new, duplicate, rename and delete.
+ *
+ * Choosing a variant, duplicating one or starting a new scenario closes the
+ * menu. Focus then goes back to the Variants button, or, when a scenario was
+ * just made, to wherever `onNewVariant` puts it (the top bar puts it in the
+ * name field, so the copy can be named at once).
  */
-export function VariantMenu() {
+export function VariantMenu({ onNewVariant }: { onNewVariant?: () => void }) {
   const scenarios = useAppStore((s) => s.scenarios);
   const activeId = useAppStore((s) => s.activeId);
   const setActive = useAppStore((s) => s.setActive);
@@ -69,6 +76,13 @@ export function VariantMenu() {
     }
   }, [open]);
 
+  /** Close the menu and put the focus somewhere that still exists. */
+  const close = (made: boolean) => {
+    setOpen(false);
+    if (made && onNewVariant) onNewVariant();
+    else trigger.current?.focus();
+  };
+
   const toDelete = confirm?.kind === 'delete' ? scenarios.find((s) => s.id === confirm.id) : undefined;
 
   return (
@@ -85,8 +99,8 @@ export function VariantMenu() {
       </button>
       {open ? (
         <div className="variant-menu" role="group" aria-label="Scenarios and their variants">
-          {groupByProject(scenarios).map((group) => (
-            <Fragment key={group.project}>
+          {groupByFamily(scenarios).map((group) => (
+            <Fragment key={group.key}>
               <h2 className="section-title variant-project">
                 {group.project} <span>· {group.variants.length === 1 ? '1 variant' : `${group.variants.length} variants`}</span>
               </h2>
@@ -113,7 +127,7 @@ export function VariantMenu() {
                         aria-current={s.id === activeId ? 'true' : undefined}
                         onClick={() => {
                           setActive(s.id);
-                          setOpen(false);
+                          close(false);
                         }}
                       >
                         <span>
@@ -128,7 +142,9 @@ export function VariantMenu() {
                       className="btn btn-small"
                       aria-label={`Duplicate ${s.name}`}
                       title="Copy as a new variant of the same project, to change and compare"
-                      onClick={() => duplicateScenario(s.id)}
+                      onClick={() => {
+                        if (duplicateScenario(s.id) !== '') close(true);
+                      }}
                     >
                       Duplicate
                     </button>
@@ -190,7 +206,7 @@ export function VariantMenu() {
                   onClick={() => {
                     resetToSample();
                     setConfirm(null);
-                    setOpen(false);
+                    close(false);
                   }}
                 >
                   Reset to sample
@@ -211,7 +227,7 @@ export function VariantMenu() {
               title="Start a different project: one deliverable, one process and one person to build on"
               onClick={() => {
                 newScenario();
-                setOpen(false);
+                close(true);
               }}
             >
               New scenario

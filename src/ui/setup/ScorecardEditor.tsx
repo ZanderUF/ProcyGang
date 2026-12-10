@@ -1,14 +1,17 @@
 import type { MetricKey } from '../../engine/types';
-import { NumberField, SelectField, TextField } from '../components';
-import { addObjective, patchObjective, removeObjective } from './setupEdits';
+import { NumberField, PEAK_LOAD_HINT, PEAK_LOAD_LABEL, ScrollArea, SelectField, TextField } from '../components';
+import { addObjective, patchObjective, removeObjective, setScorePercentile } from './setupEdits';
 import { issueAt } from './shared';
 import type { EditorProps } from './shared';
+
+/** Targets and worst values are days, cost units, counts or shares; none is useful above this. */
+const MAX_OBJECTIVE_VALUE = 1_000_000_000_000;
 
 const UNITS: Record<string, string> = {
   finishDay: 'working days',
   cost: 'cost units',
   escapedDefects: 'defects',
-  peakUtilization: 'share of capacity, 1 = 100%',
+  peakUtilization: `1 = 100%, 2.5 = 250%. ${PEAK_LOAD_HINT}`,
 };
 
 export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
@@ -17,7 +20,7 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
     { value: 'finishDay', label: 'Finish day' },
     { value: 'cost', label: 'Cost (labor + material)' },
     { value: 'escapedDefects', label: 'Escaped defects' },
-    { value: 'peakUtilization', label: 'Peak utilization of one person' },
+    { value: 'peakUtilization', label: PEAK_LOAD_LABEL },
     ...scenario.project.milestones.map((m) => ({
       value: `milestone:${m.id}` as const,
       label: `Day reached: ${m.name}`,
@@ -44,14 +47,12 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
               { value: '90', label: 'P90: 9 runs in 10 are at least this good' },
             ]}
             hint="A higher percentile rewards configurations with fewer bad surprises"
-            onChange={(v) =>
-              update((s) => ({ ...s, scorecard: { ...s.scorecard, percentile: v === '50' ? 50 : v === '90' ? 90 : 80 } }))
-            }
+            onChange={(v) => update((s) => setScorePercentile(s, v === '50' ? 50 : v === '90' ? 90 : 80))}
           />
         </div>
       </div>
-      <div className="table-wrap">
-        <table className="table">
+      <ScrollArea className="table-wrap" label="Objectives table">
+        <table className="table table-scorecard">
           <thead>
             <tr>
               <th scope="col">Objective</th>
@@ -71,7 +72,7 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
               const unit = o.metric.startsWith('milestone:') ? 'working days' : (UNITS[o.metric] ?? '');
               return (
                 <tr key={o.id}>
-                  <td style={{ minWidth: 190 }}>
+                  <td style={{ minWidth: 150 }}>
                     <TextField
                       label="Objective label"
                       hideLabel
@@ -80,7 +81,7 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
                       onCommit={(label) => update((s) => patchObjective(s, o.id, { label }))}
                     />
                   </td>
-                  <td style={{ minWidth: 210 }}>
+                  <td style={{ minWidth: 180 }}>
                     <SelectField
                       label={`Metric of ${o.label}`}
                       hideLabel
@@ -95,14 +96,18 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
                     <NumberField
                       label={`Target of ${o.label}`}
                       hideLabel
+                      min={0}
+                      max={MAX_OBJECTIVE_VALUE}
                       value={o.target}
                       onCommit={(target) => update((s) => patchObjective(s, o.id, { target }))}
                     />
                   </td>
-                  <td style={{ width: 150 }}>
+                  <td style={{ width: 120 }}>
                     <NumberField
                       label={`Worst value of ${o.label}`}
                       hideLabel
+                      min={0}
+                      max={MAX_OBJECTIVE_VALUE}
                       value={o.worst}
                       error={issueAt(issues, `${base}.worst`) ? 'Must be above the target' : undefined}
                       onCommit={(worst) => update((s) => patchObjective(s, o.id, { worst }))}
@@ -113,6 +118,7 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
                       label={`Weight of ${o.label}`}
                       hideLabel
                       min={0}
+                      max={1000}
                       step={1}
                       value={o.weight}
                       onCommit={(weight) => update((s) => patchObjective(s, o.id, { weight }))}
@@ -145,7 +151,7 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
             ) : null}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       {issueAt(issues, 'scorecard.weights') ? (
         <div className="field-error" role="alert">
           {issueAt(issues, 'scorecard.weights')}

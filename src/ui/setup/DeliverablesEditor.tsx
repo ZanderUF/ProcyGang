@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import type { Dependency, Deliverable, Scenario } from '../../engine/types';
-import { NumberField, SelectField, Tag, TextField } from '../components';
+import { MAX_BUILD_QUANTITY, MAX_SIZE } from '../../model';
+import { NumberField, ScrollArea, SelectField, Tag, TextField } from '../components';
 import { addDeliverable, patchDeliverable, removeDeliverable, setDeliverableProcess } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
 import type { EditorProps } from './shared';
@@ -23,6 +24,10 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
   const [open, setOpen] = useState<string | null>(null);
   const { deliverables } = scenario.project;
   const processOptions = scenario.processes.map((p) => ({ value: p.id, label: p.name }));
+  // The build quantity only multiplies material cost, so it is offered where a stage has one.
+  const materialProcesses = new Set(
+    scenario.processes.filter((p) => p.stages.some((st) => (st.materialCost ?? 0) > 0)).map((p) => p.id),
+  );
 
   const setDeps = (d: Deliverable, dependsOn: Dependency[]) =>
     update((s) => patchDeliverable(s, d.id, { dependsOn }));
@@ -31,21 +36,23 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
     <>
       <h2>Deliverables</h2>
       <p className="setup-lead">
-        The work products of the project. Each follows a process; its size scales every stage's effort. A
-        dependency holds one of its stages until another deliverable gets far enough.
+        The work products of the project. Each follows a process; its size scales every stage's effort, and its
+        build quantity (units built per pass, 1 if left empty) multiplies every stage's material cost. A dependency
+        holds one of its stages until another deliverable gets far enough.
       </p>
-      <div className="table-wrap">
-        <table className="table">
+      <ScrollArea className="table-wrap" label="Deliverables table">
+        <table className="table table-deliverables">
           <thead>
             <tr>
               <th scope="col">Name</th>
               <th scope="col">Kind</th>
               <th scope="col">Type</th>
               <th scope="col">Process</th>
-              <th scope="col">Size</th>
-              <th scope="col">Waits for</th>
-              <th scope="col" className="col-actions">
-                <span className="sr-only">Actions</span>
+              <th scope="col" title="Scales the effort of every stage. 1 = nominal.">
+                Size
+              </th>
+              <th scope="col" title="Units built on each pass. Multiplies the material cost of a stage every time the deliverable enters it.">
+                Build quantity
               </th>
             </tr>
           </thead>
@@ -58,7 +65,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
               const own = stagesOf(scenario, d.id);
               return (
                 <Fragment key={d.id}>
-                  <tr>
+                  <tr className="dep-main">
                     <td style={{ minWidth: 150, width: '22%' }}>
                       <TextField
                         label="Name"
@@ -98,30 +105,58 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                         label={`Size of ${d.name}`}
                         hideLabel
                         min={0.05}
+                        max={MAX_SIZE}
                         step={0.1}
                         value={d.size}
                         error={issueAt(issues, `${base}.size`)}
                         onCommit={(size) => update((s) => patchDeliverable(s, d.id, { size }))}
                       />
                     </td>
-                    <td className="col-flex">
-                      {d.dependsOn.length === 0 ? (
-                        <span className="muted">Nothing</span>
+                    <td style={{ minWidth: 84, width: 84 }}>
+                      {materialProcesses.has(d.processId) || d.buildQuantity !== undefined ? (
+                        <NumberField
+                          label={`Build quantity of ${d.name}`}
+                          hideLabel
+                          min={1}
+                          max={MAX_BUILD_QUANTITY}
+                          integer
+                          step={1}
+                          placeholder="1"
+                          value={d.buildQuantity}
+                          error={issueAt(issues, `${base}.buildQuantity`)}
+                          onCommit={(n) =>
+                            update((s) => patchDeliverable(s, d.id, { buildQuantity: n === 1 ? undefined : n }))
+                          }
+                          onClear={() => update((s) => patchDeliverable(s, d.id, { buildQuantity: undefined }))}
+                        />
                       ) : (
-                        <ul className="dep-summary">
-                          {d.dependsOn.map((dep, i) => (
-                            <li key={i}>{describe(scenario, d, dep)}</li>
-                          ))}
-                        </ul>
+                        <span className="cell-text muted" title="No stage of its process has a material cost, so a quantity would change nothing.">
+                          no material
+                        </span>
                       )}
-                      {depError ? (
-                        <div className="field-error" role="alert">
-                          {issues.find((i) => i.path?.startsWith(`${base}.dependsOn`))?.message}
-                        </div>
-                      ) : null}
                     </td>
-                    <td className="col-actions">
-                      <div className="cell-actions">
+                  </tr>
+                  {/* Its own line under the fields, so the text is never squeezed into a narrow column. */}
+                  <tr className="dep-line">
+                    <td colSpan={6}>
+                      <div className="dep-line-body">
+                        <span className="dep-line-label">Waits for</span>
+                        <div className="grow">
+                          {d.dependsOn.length === 0 ? (
+                            <span className="muted">Nothing: can start on day 0</span>
+                          ) : (
+                            <ul className="dep-summary">
+                              {d.dependsOn.map((dep, i) => (
+                                <li key={i}>{describe(scenario, d, dep)}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {depError ? (
+                            <div className="field-error" role="alert">
+                              {issues.find((i) => i.path?.startsWith(`${base}.dependsOn`))?.message}
+                            </div>
+                          ) : null}
+                        </div>
                         <button
                           type="button"
                           className="btn btn-small"
@@ -129,14 +164,14 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                           aria-label={`${isOpen ? 'Close' : 'Edit'} dependencies of ${d.name}`}
                           onClick={() => setOpen(isOpen ? null : d.id)}
                         >
-                          {isOpen ? 'Close' : 'Edit'}
+                          {isOpen ? 'Close' : 'Edit dependencies'}
                         </button>
                       </div>
                     </td>
                   </tr>
                   {isOpen ? (
                     <tr className="sub">
-                      <td colSpan={7}>
+                      <td colSpan={6}>
                         <div className="dep-list">
                           {d.dependsOn.map((dep, i) => {
                             const upStages = stagesOf(scenario, dep.deliverableId);
@@ -224,7 +259,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
       <div>
         <button
           type="button"

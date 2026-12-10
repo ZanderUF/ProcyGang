@@ -30,6 +30,9 @@ function locate(
       return { tab: 'rules', label: 'Rules' };
     case 'scorecard':
       return { tab: 'scorecard', label: 'Scorecard' };
+    case 'project':
+    case 'seed':
+      return { tab: 'project', label: 'Project' };
     case 'org':
       return { tab: 'org', label: 'Organization view' };
     default:

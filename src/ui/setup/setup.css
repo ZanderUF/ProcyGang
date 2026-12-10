@@ -55,7 +55,9 @@
 .muted { color: var(--muted); font-size: 12px; line-height: 16px; }
 
 /* Tables */
-.table-wrap { background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius); overflow-x: auto; }
+.table-wrap { background: var(--panel); border: 1px solid var(--border-soft); border-radius: var(--radius); overflow: hidden; }
+/* A table too wide for its box scrolls inside it (ScrollArea shows which way). */
+.table-wrap > .scroll-view { overflow-y: hidden; }
 .table { width: 100%; border-collapse: collapse; }
 .table th {
   padding: 10px 6px 6px;
@@ -81,6 +83,16 @@
 .dep-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .dep-summary { font-size: 12px; line-height: 16px; color: var(--muted); margin: 0; padding: 0; list-style: none; }
 .dep-summary li { margin-bottom: 2px; }
+/* Deliverables: the fields on one line, what the deliverable waits for on the next. */
+.table .dep-main td { border-bottom: 0; padding-bottom: 2px; }
+.table .dep-line td { padding-top: 0; padding-left: 16px; padding-right: 16px; }
+.dep-line-body { display: flex; gap: 10px; align-items: center; min-height: 32px; }
+.dep-line-label { flex: 0 0 auto; align-self: flex-start; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); padding-top: 8px; }
+.dep-line-body .dep-summary { color: var(--ink); }
+.dep-line-body .dep-summary li:last-child { margin-bottom: 0; }
+.dep-line-body .btn { flex: 0 0 auto; }
+/* Headers of the wide tables wrap, so the columns can be as narrow as their fields. */
+.table-rules th, .table-scorecard th { white-space: normal; vertical-align: bottom; }
 .cell-actions { display: flex; gap: 6px; align-items: center; }
 
 /* Processes */
@@ -154,7 +166,7 @@
 
 /* Process drawing: stations left to right, rework loops arching back. */
 .pd-card { gap: 8px; }
-.pd-scroll { overflow-x: auto; padding: 4px 4px 8px; }
+.pd-scroll { padding: 4px 4px 8px; }
 .pd { position: relative; color: var(--sw); }
 .pd-hw { color: var(--hw); }
 .pd-arcs { display: block; }

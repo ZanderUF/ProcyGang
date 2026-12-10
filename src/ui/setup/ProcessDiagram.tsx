@@ -1,11 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProcessFlow, Stage, StageKind } from '../../engine/types';
 import type { ValidationIssue } from '../../model';
+import { ScrollArea } from '../components';
 import { hasErrorUnder } from './shared';
 
 /** Width of one station and of the gap between two stations (which holds the arrow and the insert button). */
 const SLOT = 116;
 const GAP = 40;
+/** Narrowest a station and a gap may get before the drawing scrolls instead. */
+const MIN_SLOT = 80;
+const MIN_GAP = 28;
+
+/**
+ * Station and gap widths for `n` stages in `available` pixels: the comfortable
+ * sizes when they fit, tighter ones (gaps first, then stations) when they do
+ * not, and the tightest ones with a scrolling drawing when even those do not.
+ */
+export function diagramSizes(n: number, available: number): { slot: number; gap: number; width: number } {
+  const width = (slot: number, gap: number) => n * slot + (n + 1) * gap;
+  if (n <= 0 || !(available > 0) || width(SLOT, GAP) <= available) return { slot: SLOT, gap: GAP, width: width(SLOT, GAP) };
+  const gap = Math.max(MIN_GAP, Math.min(GAP, Math.floor((available - n * SLOT) / (n + 1))));
+  const slot = Math.max(MIN_SLOT, Math.min(SLOT, Math.floor((available - (n + 1) * gap) / n)));
+  return { slot, gap, width: width(slot, gap) };
+}
 /** Height each nested rework loop adds above the stations. */
 const ARC_STEP = 14;
 const ARC_BASE = 18;
@@ -82,14 +99,25 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
   const arcs = reworkArcs(stages);
   const levels = Math.max(0, ...arcs.map((a) => a.level));
   const arcHeight = levels > 0 ? ARC_BASE + levels * ARC_STEP : 8;
-  const width = n * SLOT + (n + 1) * GAP;
-  const centre = (index: number) => GAP + index * (SLOT + GAP) + SLOT / 2;
+  // Keep the stage being edited in view when the drawing is wider than the card.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    // 8 px = the scroll box's own side padding.
+    const measure = () => setAvailable(el.clientWidth - 8);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, []);
+  const { slot, gap, width } = diagramSizes(n, available);
+  const centre = (index: number) => gap + index * (slot + gap) + slot / 2;
   const dragFrom = dragId === null ? -1 : stages.findIndex((s) => s.id === dragId);
   const pickingIndex = pickingFor === null ? -1 : stages.findIndex((s) => s.id === pickingFor);
   const hw = proc.kind === 'hardware';
 
-  // Keep the stage being edited in view when the drawing is wider than the card.
-  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     scroller.current?.querySelector('.pd-selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [selectedId, n]);
@@ -103,8 +131,8 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
   };
 
   return (
-    <div className="pd-scroll" ref={scroller}>
-      <div className={`pd${hw ? ' pd-hw' : ''}`} style={{ width }} role="group" aria-label={`Drawing of ${proc.name}`}>
+    <ScrollArea label={`Drawing of ${proc.name}`} viewClassName="pd-scroll" viewRef={scroller}>
+      <div className={`pd${hw ? ' pd-hw' : ''}`} style={{ width }} role="group" aria-label={`Stages of ${proc.name}, in order`}>
         <svg className="pd-arcs" width={width} height={arcHeight} aria-hidden="true">
           <defs>
             <marker id={`pd-head-${proc.id}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
@@ -145,6 +173,7 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
             return (
               <div className="pd-cell" key={stage.id}>
                 <InsertGap
+                  width={gap}
                   index={index}
                   label={`Insert a stage before ${stage.name}`}
                   active={dragId !== null && overGap === index}
@@ -158,7 +187,7 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
                 <button
                   type="button"
                   className={`pd-station${stage.id === selectedId ? ' pd-selected' : ''}${invalid ? ' pd-invalid' : ''}${pickable ? ' pd-pickable' : ''}${dimmed ? ' pd-dimmed' : ''}${dragId === stage.id ? ' pd-dragging' : ''}`}
-                  style={{ width: SLOT }}
+                  style={{ width: slot }}
                   draggable={pickingIndex < 0}
                   aria-pressed={pickingIndex >= 0 ? undefined : stage.id === selectedId}
                   disabled={dimmed}
@@ -205,6 +234,7 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
           })}
           <div className="pd-cell">
             <InsertGap
+              width={gap}
               index={n}
               label="Add a stage at the end"
               active={dragId !== null && overGap === n}
@@ -219,7 +249,7 @@ export function ProcessDiagram(props: ProcessDiagramProps) {
           </div>
         </div>
       </div>
-    </div>
+    </ScrollArea>
   );
 }
 
@@ -234,7 +264,10 @@ function InsertGap({
   onInsert,
   onOver,
   onDrop,
+  width,
 }: {
+  /** Width of the gap in pixels. */
+  width: number;
   index: number;
   label: string;
   active: boolean;
@@ -249,7 +282,7 @@ function InsertGap({
   return (
     <div
       className={`pd-gap${active ? ' pd-gap-over' : ''}${first ? ' pd-gap-first' : ''}${last ? ' pd-gap-last' : ''}`}
-      style={{ width: GAP }}
+      style={{ width }}
       onDragOver={(e) => {
         if (!dragging) return;
         e.preventDefault();

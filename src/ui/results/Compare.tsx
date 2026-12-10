@@ -5,7 +5,7 @@
  */
 import { Fragment, useMemo } from 'react';
 import type { Scenario } from '../../engine';
-import { useAppStore } from '../store';
+import { familyOf, useAppStore } from '../store';
 import { formatCost, formatDays, formatMetricShort, formatTarget, metricUnit, presetLabel } from './format';
 import type { PanelMetricKey } from './format';
 import {
@@ -44,19 +44,23 @@ interface Row {
   active: boolean;
 }
 
-/** Every variant with a batch, best score first. */
+/**
+ * Every variant of the active scenario's family that has a batch, best score
+ * first. Scenarios of other projects are never listed: their figures are not
+ * comparable.
+ */
 function useRows(active: Scenario): Row[] {
   const scenarios = useAppStore((s) => s.scenarios);
   const entries = useResultsStore((s) => s.entries);
   return useMemo(() => {
     const list: Row[] = [];
-    for (const scenario of scenarios) {
+    for (const scenario of familyOf(active, scenarios)) {
       const entry = entries[scenario.id];
       if (!entry) continue;
       list.push({ scenario, entry, stale: isStale(entry, scenario), active: scenario.id === active.id });
     }
     return list.sort((a, b) => b.entry.result.score.total - a.entry.result.score.total);
-  }, [scenarios, entries, active.id]);
+  }, [scenarios, entries, active]);
 }
 
 /** Scroll the results panel (only it, not the page) to the full comparison and move focus there. */
@@ -89,7 +93,7 @@ function StaleMark() {
 // ---------------------------------------------------------------------------
 
 export function CompareSummary({ active }: { active: Scenario }) {
-  const scenarioCount = useAppStore((s) => s.scenarios.length);
+  const scenarioCount = useAppStore((s) => familyOf(active, s.scenarios).length);
   const setActive = useAppStore((s) => s.setActive);
   const rows = useRows(active);
   const mine = rows.find((r) => r.active);
@@ -353,8 +357,16 @@ export function CompareSection({ active, metric }: { active: Scenario; metric: P
           </table>
           <p className="res-note">
             Under each value: the difference from <b>{reference.scenario.name}</b>. Day rows add up every item’s days, so
-            they can exceed the length of the project. Hover a row name for what it counts.
+            they can exceed the length of the project. Approval levels are given for a typical gate and for the person
+            who needs the most. Hover a row name for what it counts.
             {shownRows.some((r) => r.stale) ? ' Variants marked out of date above show their last batch.' : ''}
+            {differences.some((d) => d.id === 'throughput' && d.values.some((v) => !Number.isFinite(v)))
+              ? ' Throughput is missing for batches saved by an earlier version: re-run them.'
+              : ''}
+          </p>
+          <p className="res-note">
+            Work in progress and cycle time are not compared: a batch keeps totals for each run, not the days each item
+            was started and finished. The flow map shows both for the run that is open.
           </p>
         </div>
       ) : null}

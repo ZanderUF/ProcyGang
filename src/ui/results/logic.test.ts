@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runBatch } from '../../engine';
 import type { MetricStats, RunSummary, Scenario } from '../../engine';
 import { applyOrgPreset, sampleScenario } from '../../model';
+import { approvalSummary } from '../org/orgStats';
 import { runChunked } from './batchCore';
 import {
   allMetricStats,
@@ -18,8 +19,10 @@ import {
   formatDifferenceDelta,
   loadBySkill,
   mainDifferences,
+  meanThroughput,
   metricOptions,
   nearestRun,
+  openRunBlocker,
   onTargetShare,
   primaryMetric,
   runValue,
@@ -236,10 +239,10 @@ describe('shares', () => {
 describe('metrics of a scenario', () => {
   const scenario = sampleScenario();
   it('lists every milestone, the four project metrics and the flow measures', () => {
+    // Expected values come from the sample itself, so retuning it does not break this.
+    expect(scenario.project.milestones.length).toBeGreaterThan(0);
     expect(metricOptions(scenario).map((o) => o.key)).toEqual([
-      'milestone:design-freeze',
-      'milestone:first-prototype',
-      'milestone:release',
+      ...scenario.project.milestones.map((m) => `milestone:${m.id}`),
       'finishDay',
       'cost',
       'escapedDefects',
@@ -271,16 +274,48 @@ describe('metrics of a scenario', () => {
     expect(runValue(run(1, 40), 'days:queued')).toBeNaN();
   });
   it('picks default and primary metrics from the scorecard', () => {
-    expect(defaultMetric(scenario)).toBe('milestone:first-prototype');
-    expect(primaryMetric(scenario)).toBe('milestone:first-prototype');
+    const objectives = scenario.scorecard.objectives;
+    expect(objectives.length).toBeGreaterThan(0);
+    expect(defaultMetric(scenario)).toBe(objectives[0]?.metric);
+    const firstMilestoneObjective = objectives.find((o) => o.metric.startsWith('milestone:'));
+    expect(primaryMetric(scenario)).toBe(firstMilestoneObjective?.metric ?? 'finishDay');
+    // A milestone objective further down the scorecard is still the headline date of the comparison.
+    const milestone = scenario.project.milestones[0];
+    if (!milestone) throw new Error('the sample has no milestones');
+    const costFirst: Scenario = {
+      ...scenario,
+      scorecard: {
+        percentile: 80,
+        objectives: [
+          { id: 'c', label: 'Cost', metric: 'cost', target: 1, worst: 2, weight: 1 },
+          { id: 'm', label: 'M', metric: `milestone:${milestone.id}`, target: 1, worst: 2, weight: 1 },
+        ],
+      },
+    };
+    expect(defaultMetric(costFirst)).toBe('cost');
+    expect(primaryMetric(costFirst)).toBe(`milestone:${milestone.id}`);
     const bare: Scenario = { ...scenario, scorecard: { percentile: 80, objectives: [] } };
     expect(defaultMetric(bare)).toBe('finishDay');
     expect(primaryMetric(bare)).toBe('finishDay');
   });
   it('finds targets from objectives, then the project', () => {
-    expect(targetFor(scenario, 'milestone:first-prototype')?.value).toBe(100);
-    expect(targetFor(scenario, 'finishDay')?.source).toBe('objective');
-    expect(targetFor(scenario, 'milestone:release')).toBeNull();
+    // Every objective is the target of its metric; a milestone no objective scores has none.
+    const scored = new Set<string>();
+    for (const o of scenario.scorecard.objectives) {
+      if (scored.has(o.metric)) continue;
+      scored.add(o.metric);
+      expect(targetFor(scenario, o.metric), o.metric).toMatchObject({ value: o.target, source: 'objective' });
+    }
+    expect(scored.size).toBeGreaterThan(0);
+    for (const m of scenario.project.milestones) {
+      if (!scored.has(`milestone:${m.id}`)) expect(targetFor(scenario, `milestone:${m.id}`), m.id).toBeNull();
+    }
+    const unscored: Scenario = {
+      ...scenario,
+      scorecard: { percentile: 80, objectives: [{ id: 'c', label: 'Cost', metric: 'cost', target: 7, worst: 9, weight: 1 }] },
+    };
+    for (const m of scenario.project.milestones) expect(targetFor(unscored, `milestone:${m.id}`)).toBeNull();
+    expect(targetFor(unscored, 'cost')).toMatchObject({ value: 7, source: 'objective' });
     const bare: Scenario = { ...scenario, scorecard: { percentile: 80, objectives: [] } };
     expect(targetFor(bare, 'finishDay')).toEqual({ value: scenario.project.targetDay, source: 'project' });
     expect(targetFor(bare, 'cost')).toEqual({ value: scenario.project.budget, source: 'project' });
@@ -366,12 +401,18 @@ describe('with a real batch of the sample scenario', () => {
 
   it('groups load by skill and ranks waits', () => {
     const groups = loadBySkill(scenario, result.meanUtilization, result.meanPeakLoad);
-    expect(groups.map((g) => g.skill)).toEqual(['electrical', 'mechanical', 'firmware', 'test', 'systems']);
-    expect(groups.map((g) => g.people.length)).toEqual([2, 2, 2, 1, 1]);
-    const electrical = groups[0];
-    if (!electrical) throw new Error('no groups');
-    const mean = electrical.people.reduce((sum, p) => sum + p.utilization, 0) / 2;
-    expect(electrical.utilization).toBeCloseTo(mean, 12);
+    // One group per skill, in the order the skills first appear among the people, each with all its people.
+    const people = scenario.org.people;
+    const skills = [...new Set(people.map((p) => p.skill))];
+    expect(skills.length).toBeGreaterThan(1);
+    expect(groups.map((g) => g.skill)).toEqual(skills);
+    expect(groups.map((g) => g.people.map((p) => p.id))).toEqual(
+      skills.map((skill) => people.filter((p) => p.skill === skill).map((p) => p.id)),
+    );
+    for (const g of groups) {
+      const mean = g.people.reduce((sum, p) => sum + p.utilization, 0) / g.people.length;
+      expect(g.utilization, g.skill).toBeCloseTo(mean, 12);
+    }
     // Peak four-week load: per person from the batch, per group the highest member.
     for (const g of groups) {
       for (const p of g.people) expect(p.peakLoad).toBe(result.meanPeakLoad?.[p.id]);
@@ -402,8 +443,8 @@ describe('with a real batch of the sample scenario', () => {
     expect(lines.length).toBe(61);
     const header = (lines[0] ?? '').split(',');
     expect(header.slice(0, 3)).toEqual(['seed', 'finishDay', 'cost']);
-    expect(header).toContain('milestone:first-prototype');
-    expect(header).toContain('utilization:p-test-1');
+    for (const m of scenario.project.milestones) expect(header).toContain(`milestone:${m.id}`);
+    for (const person of scenario.org.people) expect(header).toContain(`utilization:${person.id}`);
     const firstRow = (lines[1] ?? '').split(',');
     expect(firstRow.length).toBe(header.length);
     expect(Number(firstRow[0])).toBe(result.summaries[0]?.seed);
@@ -501,7 +542,7 @@ describe('why variants differ', () => {
 
   it('shows the product team has no hand-offs and fewer approval days than the matrix', () => {
     expect(productProfile.handoffs).toBe(0);
-    expect(matrixProfile.handoffs).toBeGreaterThan(5);
+    expect(matrixProfile.handoffs).toBeGreaterThan(0);
     expect(productProfile.days?.approval ?? NaN).toBeLessThan(matrixProfile.days?.approval ?? NaN);
 
     const rows = differenceRows([
@@ -510,6 +551,7 @@ describe('why variants differ', () => {
     ]);
     const byId = new Map(rows.map((r) => [r.id, r]));
     expect([...byId.keys()]).toEqual([
+      'throughput',
       'handoffs',
       'handoffDays',
       'approvalDays',
@@ -520,8 +562,21 @@ describe('why variants differ', () => {
       'structureHandoffs',
       'twoLeads',
       'shared',
+      'approvalTypical',
       'approvalLevels',
     ]);
+    // Both approval rows say which figure they are; the typical one is the Organization view's.
+    expect(byId.get('approvalTypical')?.label).toBe('Approval levels, typical');
+    expect(byId.get('approvalLevels')?.label).toBe('Approval levels, highest');
+    expect(byId.get('approvalTypical')?.values).toEqual([approvalSummary(matrix).typical, approvalSummary(product).typical]);
+    expect(byId.get('approvalLevels')?.values).toEqual([approvalSummary(matrix).max, approvalSummary(product).max]);
+    for (const row of rows) {
+      if (row.id.startsWith('approval') && row.group === 'Structure') {
+        expect(row.values[1] ?? NaN, row.id).toBeLessThanOrEqual(row.values[0] ?? NaN);
+      }
+    }
+    // Throughput comes from the batch; profiles without it (older saved batches) give no figure.
+    expect(byId.get('throughput')?.values).toEqual([NaN, NaN]);
     const handoffs = byId.get('handoffs');
     expect(handoffs?.values).toEqual([matrixProfile.handoffs, 0]);
     expect(handoffs?.deltas[0]).toBeNaN();
@@ -532,6 +587,39 @@ describe('why variants differ', () => {
     expect(byId.get('twoLeads')?.values[0] ?? 0).toBeGreaterThan(0);
     expect(byId.get('twoLeads')?.values[1]).toBe(0);
     expect(byId.get('structureHandoffs')?.values[1]).toBe(0);
+  });
+
+  it('derives throughput from the finish day of every run', () => {
+    const items = matrix.project.deliverables.length;
+    const result = runBatch(matrix, 40);
+    const profile = causeProfile(result, matrix);
+    const expected = result.summaries.reduce((sum, r) => sum + items / (r.finishDay / 5), 0) / 40;
+    expect(profile.throughput).toBeCloseTo(expected, 9);
+    expect(profile.throughput ?? 0).toBeGreaterThan(0);
+    // Without the scenario there is no item count, so no figure.
+    expect(causeProfile(result).throughput).toBeUndefined();
+    // 10 items in 50 days (10 weeks) is 1 a week; in 25 days, 2 a week.
+    expect(meanThroughput([run(1, 50)], 10)).toBe(1);
+    expect(meanThroughput([run(1, 50), run(2, 25)], 10)).toBe(1.5);
+    expect(meanThroughput([], 10)).toBeNaN();
+    expect(meanThroughput([run(1, 50)], 0)).toBeNaN();
+
+    const fast = causeProfile(runBatch(product, 40), product);
+    const row = differenceRows([
+      { scenario: matrix, profile },
+      { scenario: product, profile: fast },
+    ]).find((r) => r.id === 'throughput');
+    expect(row?.unit).toBe('perWeek');
+    expect(row?.values).toEqual([profile.throughput, fast.throughput]);
+    expect(row?.deltas[1]).toBeCloseTo((fast.throughput ?? NaN) - (profile.throughput ?? NaN), 12);
+  });
+
+  it('says why single runs cannot be opened', () => {
+    expect(openRunBlocker(false, false)).toBeNull();
+    expect(openRunBlocker(false, true)).toMatch(/restored after a reload/);
+    expect(openRunBlocker(true, false)).toMatch(/before it was edited/);
+    // An edited scenario is the more pressing reason.
+    expect(openRunBlocker(true, true)).toMatch(/before it was edited/);
   });
 
   it('names the biggest differences in words', () => {
@@ -559,6 +647,11 @@ describe('why variants differ', () => {
     expect(formatDifference('itemDays', 55.3)).toBe('55 d');
     expect(formatDifference('share', 4.1)).toBe('410%');
     expect(formatDifference('itemDays', NaN)).toBe('–');
+    expect(formatDifference('perWeek', 0.846)).toBe('0.85/wk');
+    expect(formatDifference('perWeek', NaN)).toBe('–');
+    expect(formatDifferenceDelta('perWeek', 0.118)).toBe('+0.12/wk');
+    expect(formatDifferenceDelta('perWeek', -0.2)).toBe('-0.20/wk');
+    expect(formatDifferenceDelta('perWeek', 0.004)).toBe('same');
     expect(formatDifferenceDelta('itemDays', -55.3)).toBe('-55 d');
     expect(formatDifferenceDelta('count', 2.52)).toBe('+2.5');
     expect(formatDifferenceDelta('share', 0.3)).toBe('+30 pts');

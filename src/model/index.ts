@@ -16,6 +16,18 @@ export { structureStats } from './structure';
 export type { StructureStats } from './structure';
 export { validateScenario, isScenarioLike, distributionIssue } from './validate';
 export type { ValidationIssue } from './validate';
+export { inputSource, markManual } from './sources';
+export {
+  MAX_SEED,
+  MAX_VARIABILITY,
+  MAX_TARGET_DAY,
+  MAX_BUDGET,
+  MAX_SIZE,
+  MAX_BUILD_QUANTITY,
+  MAX_COST_PER_DAY,
+  MAX_MATERIAL_COST,
+  formatLimit,
+} from './limits';
 
 /** Deep copy with a new id, traceable to the original through `basedOn`. */
 export function makeVariant(scenario: Scenario, name: string): Scenario {

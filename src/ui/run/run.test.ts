@@ -3,10 +3,24 @@ import { simulate, snapshotAt } from '../../engine';
 import type { Scenario } from '../../engine';
 import { sampleScenario } from '../../model';
 import { staggerLabels } from './hooks';
+import { formatDeadline } from '../results/format';
 import { useAppStore } from '../store';
-import { countsText } from './FlowMap';
+import { countsMarks, countsText } from './FlowMap';
 import { parseSeed } from './Transport';
-import { CHIP_H, ST_H as ST_H_WIDE, ST_H_NARROW, TOKEN_PITCH, columnMetrics, computeLayout, fitFlags, needsLabel, traySlot } from './layout';
+import {
+  CHIP_H,
+  CORRIDOR_MIN,
+  ST_H as ST_H_WIDE,
+  ST_H_MIN,
+  ST_H_NARROW,
+  ST_H_NARROW_MIN,
+  TOKEN_PITCH,
+  columnMetrics,
+  computeLayout,
+  fitFlags,
+  needsLabel,
+  traySlot,
+} from './layout';
 import {
   baseDaysPerSecond,
   blockedOn,
@@ -53,6 +67,17 @@ describe('runData', () => {
     expect(nearEnd - near.project.targetDay).toBeLessThan(5);
     const early: Scenario = { ...scenario, project: { ...scenario.project, targetDay: 10 } };
     expect(runEnd(early, run) - run.finishDay).toBeLessThan(5);
+  });
+
+  it('words the target as a deadline, the same way as the results panel', () => {
+    // Day 100 is the end of week 20, not week 21 (where the instant after it falls).
+    const at100: Scenario = { ...scenario, project: { ...scenario.project, targetDay: 100 } };
+    const target = runMarkers(at100, run, Math.max(runEnd(at100, run), 100)).find((m) => m.key === '@target');
+    expect(target?.text).toBe('target end of week 20');
+    expect(target?.detail).toBe('Target finish: end of week 20 (day 100)');
+    expect(target?.detail).toContain(formatDeadline(100));
+    const midWeek: Scenario = { ...scenario, project: { ...scenario.project, targetDay: 52 } };
+    expect(runMarkers(midWeek, run, 200).find((m) => m.key === '@target')?.text).toBe('target day 52');
   });
 
   it('never stretches the track past 1.3 x the finish, however far the target is (UI-11)', () => {
@@ -427,6 +452,30 @@ describe('captions', () => {
     expect(countsText(c, 'work')).not.toMatch(/waiting/);
   });
 
+  it('gives the same counts as marks that fit a narrow station, one per legend state', () => {
+    const c = { active: 1, queued: 2, blocked: 1, handoff: 1, waiting: 3, people: [] };
+    const marks = countsMarks(c, 'gate');
+    // The order of the words in countsText.
+    expect(marks.map((m) => [m.state, m.count])).toEqual([
+      ['active', 1],
+      ['waiting', 3],
+      ['handoff', 1],
+      ['queued', 2],
+      ['blocked', 1],
+    ]);
+    // Each mark carries its words in full, for the tooltip.
+    expect(marks.map((m) => m.words)).toEqual([
+      '1 being worked on',
+      '3 in approval',
+      '1 in hand-off',
+      '2 in the queue',
+      '1 blocked by a dependency',
+    ]);
+    expect(countsMarks(c, 'wait')[1]?.words).toBe('3 on lead time');
+    expect(countsMarks({ ...c, active: 0, queued: 0, blocked: 0, handoff: 0, waiting: 0 }, 'work')).toEqual([]);
+    expect(countsMarks({ ...c, active: 0, handoff: 0, waiting: 0 }, 'work').map((m) => m.state)).toEqual(['queued', 'blocked']);
+  });
+
   it('names the upstream items in a dependency label', () => {
     expect(needsLabel(['Sensor board'])).toBe('needs Sensor board');
     expect(needsLabel(['Sensor board', 'Enclosure'])).toBe('needs Sensor board, Enclosure');
@@ -441,27 +490,91 @@ describe('layout', () => {
   const COL_GAP = layout.colGap;
   const ST_H = layout.stationH;
 
-  it('fits the pane width from 848 px up and stops growing at a comfortable size (UI-5)', () => {
+  it('fits the pane width once the columns have their smallest size, and stops growing at a comfortable size (UI-5)', () => {
     const maxCols = Math.max(...usedProcesses(scenario).map((p) => p.stages.length));
-    // 848 px is the map pane of a 1280 px window, 1008 of 1440, 1488 of 1920.
-    for (const pane of [848, 1008, 1200, 1488, 2400]) {
+    // The narrowest map for this many columns: any pane at least this wide is filled without scrolling.
+    // (Derived from the sample, so it follows when the sample gains or loses a stage.)
+    const narrowest = columnMetrics(maxCols, 1).width;
+    for (const pane of [narrowest, narrowest + 160, narrowest + 352, narrowest + 640, 2400]) {
       const l = computeLayout(scenario, pane);
-      expect(l.width).toBeLessThanOrEqual(pane);
+      expect(l.width, String(pane)).toBeLessThanOrEqual(pane);
       for (const lane of l.lanes) {
         expect(lane.done.x + lane.done.w).toBeLessThanOrEqual(l.width);
         expect(lane.stations.length).toBeLessThanOrEqual(maxCols);
       }
     }
-    expect(computeLayout(scenario, 1488).width).toBeGreaterThan(computeLayout(scenario, 1008).width);
-    expect(computeLayout(scenario, 1008).width).toBeGreaterThan(computeLayout(scenario, 848).width);
-    expect(computeLayout(scenario, 2400).width).toBe(computeLayout(scenario, 5000).width);
-    // Narrower than the minimum, or with many columns, the columns keep a readable width and the map scrolls.
+    expect(computeLayout(scenario, narrowest + 640).width).toBeGreaterThan(computeLayout(scenario, narrowest + 160).width);
+    expect(computeLayout(scenario, narrowest + 160).width).toBeGreaterThan(computeLayout(scenario, narrowest).width);
+    expect(computeLayout(scenario, 4000).width).toBe(computeLayout(scenario, 5000).width);
+    // Narrower than that, the columns keep a readable width and the map scrolls sideways.
+    expect(computeLayout(scenario, narrowest - 100).width).toBe(narrowest);
     expect(columnMetrics(5, 300).stationW).toBeGreaterThanOrEqual(100);
     // Narrow stations are taller so that long names can wrap instead of being cut.
-    expect(computeLayout(scenario, 848).stationH).toBe(ST_H_NARROW);
-    expect(computeLayout(scenario, 1008).stationH).toBe(ST_H_WIDE);
+    expect(columnMetrics(5, 848)).toMatchObject({ narrow: true, stationH: ST_H_NARROW });
+    expect(columnMetrics(5, 1008)).toMatchObject({ narrow: false, stationH: ST_H_WIDE });
+    expect(computeLayout(scenario, narrowest).stationH).toBe(ST_H_NARROW);
+    expect(computeLayout(scenario, 4000).stationH).toBe(ST_H_WIDE);
     expect(columnMetrics(12, 848).width).toBeGreaterThan(848);
     expect(columnMetrics(5, Number.NaN).width).toBe(columnMetrics(5, 1008).width);
+  });
+
+  it('squeezes the lanes to fit the height of the pane, down to a minimum (vertical fit)', () => {
+    for (const pane of [848, 1008, 1488]) {
+      const natural = computeLayout(scenario, pane);
+      expect(natural.squeeze).toBe(0);
+      expect(natural.height).toBe(natural.naturalHeight);
+      expect(natural.minHeight).toBeLessThan(natural.naturalHeight);
+      // A pane with room to spare changes nothing.
+      expect(computeLayout(scenario, pane, natural.height + 200)).toEqual(natural);
+      expect(computeLayout(scenario, pane, natural.height)).toEqual(natural);
+      expect(computeLayout(scenario, pane, 0)).toEqual(natural);
+      expect(computeLayout(scenario, pane, Number.NaN)).toEqual(natural);
+
+      // Anywhere between the minimum and the natural height, the map fits the pane exactly or with a few pixels to spare.
+      const span = natural.naturalHeight - natural.minHeight;
+      for (const share of [0.1, 0.35, 0.5, 0.8, 1]) {
+        const room = Math.round(natural.naturalHeight - span * share);
+        const l = computeLayout(scenario, pane, room);
+        expect(l.height, `${pane}/${room}`).toBeLessThanOrEqual(room);
+        expect(room - l.height, `${pane}/${room}`).toBeLessThan(8 * l.lanes.length);
+        expect(l.squeeze).toBeGreaterThan(0);
+        expect(l.width).toBe(natural.width);
+        expect(l.stationH).toBeLessThanOrEqual(natural.stationH);
+        expect(l.stationH).toBeGreaterThanOrEqual(l.narrow ? ST_H_NARROW_MIN : ST_H_MIN);
+      }
+
+      // Shorter than the minimum: the lanes stop shrinking and the pane scrolls.
+      const tight = computeLayout(scenario, pane, natural.minHeight);
+      const tighter = computeLayout(scenario, pane, 120);
+      expect(tight.squeeze).toBe(1);
+      expect(tighter).toEqual(tight);
+      expect(tight.height).toBe(tight.minHeight);
+      expect(tight.stationH).toBe(tight.narrow ? ST_H_NARROW_MIN : ST_H_MIN);
+    }
+  });
+
+  it('keeps a squeezed map in order: whole pixels, no overlap, chips and trays intact', () => {
+    const natural = computeLayout(scenario, 848);
+    for (const room of [natural.minHeight, Math.round((natural.minHeight + natural.naturalHeight) / 2)]) {
+      const l = computeLayout(scenario, 848, room);
+      l.lanes.forEach((lane, i) => {
+        for (const v of [lane.y, lane.h, lane.headerY, lane.stationY, lane.trayY, lane.chipY]) expect(Number.isInteger(v)).toBe(true);
+        expect(lane.y).toBeGreaterThanOrEqual(0);
+        expect(lane.y + lane.h).toBeLessThanOrEqual(l.height);
+        const next = l.lanes[i + 1];
+        // A corridor for dependency lines stays between lanes.
+        if (next) expect(next.y - (lane.y + lane.h)).toBeGreaterThanOrEqual(CORRIDOR_MIN);
+        // Header above the stations, chip between station and tray, tray inside the lane.
+        expect(lane.stationY).toBeGreaterThanOrEqual(lane.headerY + 16);
+        expect(lane.chipY + CHIP_H).toBeLessThanOrEqual(lane.trayY);
+        expect(lane.trayY + 14).toBeLessThanOrEqual(lane.y + lane.h);
+        // The same trays as at the natural height: no token is dropped to save room.
+        expect(lane.trayRows).toBe(natural.lanes[i]?.trayRows);
+        expect(lane.trayPerRow).toBe(natural.lanes[i]?.trayPerRow);
+      });
+      expect(l.arcs.length).toBe(natural.arcs.length);
+      expect(l.deps.length).toBe(natural.deps.length);
+    }
   });
 
   it('gives every token a 24 px target of its own (REQ-21)', () => {
@@ -517,7 +630,24 @@ describe('layout', () => {
   it('draws one rework arc per stage with a reworkTo, and one line per dependency pair', () => {
     const reworkStages = usedProcesses(scenario).flatMap((p) => p.stages.filter((s) => s.reworkTo));
     expect(layout.arcs.length).toBe(reworkStages.length);
-    expect(layout.deps.length).toBe(8);
+    // One line per distinct (upstream stage, blocked stage) pair, counted from the sample itself.
+    const processes = new Map(scenario.processes.map((p) => [p.id, p]));
+    const items = new Map(scenario.project.deliverables.map((d) => [d.id, d]));
+    const pairs = new Set<string>();
+    for (const d of scenario.project.deliverables) {
+      const stages = processes.get(d.processId)?.stages ?? [];
+      for (const dep of d.dependsOn) {
+        const up = items.get(dep.deliverableId);
+        const upStages = up ? (processes.get(up.processId)?.stages ?? []) : [];
+        const upStage = dep.upstreamStageId ?? upStages[upStages.length - 1]?.id;
+        const downStage = stages.some((st) => st.id === dep.blockedStageId) ? dep.blockedStageId : stages[0]?.id;
+        if (up && upStage !== undefined && downStage !== undefined) {
+          pairs.add(`${up.processId}/${upStage}>${d.processId}/${downStage}`);
+        }
+      }
+    }
+    expect(pairs.size).toBeGreaterThan(0);
+    expect(layout.deps.length).toBe(pairs.size);
     const all = new Set(layout.deps.flatMap((d) => d.downstreamIds));
     for (const d of scenario.project.deliverables) expect(all.has(d.id)).toBe(d.dependsOn.length > 0);
   });
@@ -565,7 +695,7 @@ describe('staggerLabels', () => {
   it('puts close labels on different rows and keeps them inside the track', () => {
     const items = [
       { x: 100, text: 'Design freeze wk 16' },
-      { x: 130, text: 'target wk 21' },
+      { x: 130, text: 'target end of week 20' },
       { x: 150, text: 'First prototype wk 22' },
       { x: 990, text: 'finish wk 27' },
     ];

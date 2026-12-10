@@ -120,7 +120,7 @@ describe('deadlines', () => {
     expect(formatWeek(52)).toBe('week 11');
     expect(formatDeadline(100)).toBe('end of week 20 (day 100)');
     expect(formatDeadline(175)).toBe('end of week 35 (day 175)');
-    expect(formatDeadlineShort(50)).toBe('end wk 10');
+    expect(formatDeadlineShort(50)).toBe('end of week 10');
   });
   it('gives the day first for a deadline inside a week', () => {
     expect(formatDeadline(52)).toBe('day 52 (week 11)');
@@ -132,7 +132,7 @@ describe('deadlines', () => {
   it('uses deadlines for day targets only', () => {
     expect(formatTarget('milestone:first-prototype', 50)).toBe('end of week 10 (day 50)');
     expect(formatTarget('finishDay', 175)).toBe('end of week 35 (day 175)');
-    expect(formatTargetShort('finishDay', 175)).toBe('end wk 35');
+    expect(formatTargetShort('finishDay', 175)).toBe('end of week 35');
     expect(formatTarget('cost', 950000)).toBe('950,000');
     expect(formatTarget('escapedDefects', 0)).toBe('0 defects');
     expect(formatTargetShort('peakUtilization', 2)).toBe('200%');

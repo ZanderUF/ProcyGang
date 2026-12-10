@@ -8,6 +8,9 @@
   --line: #6b7680;
   --border: #c9d0d6;
   --border-soft: #d5dbd7;
+  /* Edge of a control the user types or picks in: 3.6:1 on --panel, 3.1:1 on
+     --ground (WCAG 1.4.11 asks for 3:1). --border stays for cards and dividers. */
+  --field-border: #7f8992;
   --track: #e3e7e4;
   --band: #e1e7e3;
   --hw: #c2541d; /* hardware items */

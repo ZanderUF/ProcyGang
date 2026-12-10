@@ -6,11 +6,13 @@ import type {
   Objective,
   ProcessFlow,
   Project,
+  Rules,
   Scenario,
+  Scorecard,
   Stage,
   StageKind,
 } from '../../engine/types';
-import { newId } from '../../model';
+import { markManual, newId } from '../../model';
 
 /**
  * Every edit here returns its argument unchanged (the same object) when it
@@ -34,17 +36,59 @@ function mapOne<T extends { id: string }>(list: T[], id: string, change: (item: 
   return changed ? next : list;
 }
 
+/** Keys of `patch` whose value differs from `current`. */
+function changedKeys<T extends object>(current: T, patch: Partial<T>): string[] {
+  return (Object.keys(patch) as (keyof T)[]).filter((k) => patch[k] !== current[k]).map(String);
+}
+
+/**
+ * Names and labels are not model inputs, and lists are recorded item by item,
+ * so changing them does not touch the recorded sources.
+ */
+const NOT_INPUTS: readonly string[] = ['name', 'label', 'type', 'kind', 'deliverables', 'milestones', 'stages', 'conditions'];
+
+/** Mark the changed model inputs under `base` as entered by a user (see `Scenario.sources`). */
+function manual(s: Scenario, base: string, keys: readonly string[]): Scenario {
+  const paths = keys.filter((k) => !NOT_INPUTS.includes(k)).map((k) => (base === '' ? k : `${base}.${k}`));
+  return paths.length === 0 ? s : markManual(s, paths);
+}
+
 export function patchProject(s: Scenario, patch: Partial<Project>): Scenario {
   if (unchanged(s.project, patch)) return s;
-  return { ...s, project: { ...s.project, ...patch } };
+  return manual({ ...s, project: { ...s.project, ...patch } }, 'project', changedKeys(s.project, patch));
+}
+
+/** Set the random seed: a whole number of 0 or more. */
+export function setSeed(s: Scenario, seed: number): Scenario {
+  const next = Math.max(0, Math.round(seed));
+  if (!Number.isFinite(next) || next === s.seed) return s;
+  return manual({ ...s, seed: next }, '', ['seed']);
+}
+
+export function patchRules(s: Scenario, patch: Partial<Rules>): Scenario {
+  if (unchanged(s.rules, patch)) return s;
+  return manual({ ...s, rules: { ...s.rules, ...patch } }, 'rules', changedKeys(s.rules, patch));
+}
+
+export function setScorePercentile(s: Scenario, percentile: Scorecard['percentile']): Scenario {
+  if (s.scorecard.percentile === percentile) return s;
+  return manual({ ...s, scorecard: { ...s.scorecard, percentile } }, 'scorecard', ['percentile']);
 }
 
 // --- Deliverables ----------------------------------------------------------
 
 export function patchDeliverable(s: Scenario, id: string, patch: Partial<Omit<Deliverable, 'id'>>): Scenario {
-  return patchProject(s, {
-    deliverables: mapOne(s.project.deliverables, id, (d) => (unchanged(d, patch) ? d : { ...d, ...patch })),
+  const current = s.project.deliverables.find((d) => d.id === id);
+  if (!current || unchanged(current, patch)) return s;
+  const next = patchProject(s, {
+    deliverables: mapOne(s.project.deliverables, id, (d) => {
+      const out: Deliverable = { ...d, ...patch };
+      // An optional field is removed, not stored as undefined, so the JSON stays clean.
+      if (out.buildQuantity === undefined) delete out.buildQuantity;
+      return out;
+    }),
   });
+  return manual(next, `deliverables.${id}`, changedKeys(current, patch));
 }
 
 /** Stage references that point into a deliverable's process, cleared when that process changes. */
@@ -172,6 +216,12 @@ export function removeProcess(s: Scenario, id: string): Scenario {
 }
 
 export function patchStage(s: Scenario, processId: string, stageId: string, patch: Partial<Omit<Stage, 'id'>>): Scenario {
+  const before = s.processes.find((p) => p.id === processId)?.stages.find((st) => st.id === stageId);
+  if (!before || unchanged(before, patch)) return s;
+  return manual(patchStageOnly(s, processId, stageId, patch), `processes.${processId}.stages.${stageId}`, changedKeys(before, patch));
+}
+
+function patchStageOnly(s: Scenario, processId: string, stageId: string, patch: Partial<Omit<Stage, 'id'>>): Scenario {
   const processes = mapOne(s.processes, processId, (p) => {
     const stages = mapOne(p.stages, stageId, (st) => {
       if (unchanged(st, patch)) return st;
@@ -366,8 +416,10 @@ export function addFirstPrototype(s: Scenario): Scenario {
 // --- Scorecard -------------------------------------------------------------
 
 export function patchObjective(s: Scenario, id: string, patch: Partial<Omit<Objective, 'id'>>): Scenario {
-  const objectives = mapOne(s.scorecard.objectives, id, (o) => (unchanged(o, patch) ? o : { ...o, ...patch }));
-  return objectives === s.scorecard.objectives ? s : { ...s, scorecard: { ...s.scorecard, objectives } };
+  const current = s.scorecard.objectives.find((o) => o.id === id);
+  if (!current || unchanged(current, patch)) return s;
+  const objectives = mapOne(s.scorecard.objectives, id, (o) => ({ ...o, ...patch }));
+  return manual({ ...s, scorecard: { ...s.scorecard, objectives } }, `scorecard.objectives.${id}`, changedKeys(current, patch));
 }
 
 export function addObjective(s: Scenario): Scenario {

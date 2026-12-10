@@ -9,11 +9,13 @@ interface FieldShellProps {
   unit?: string;
   hint?: ReactNode;
   error?: string;
+  /** Shown after an entry was changed to fit the limits. */
+  note?: string;
   width?: number | string;
   children: ReactNode;
 }
 
-function FieldShell({ id, label, hideLabel, unit, hint, error, width, children }: FieldShellProps) {
+function FieldShell({ id, label, hideLabel, unit, hint, error, note, width, children }: FieldShellProps) {
   return (
     <div className="field" style={width !== undefined ? { width } : undefined}>
       <label htmlFor={id} className={hideLabel ? 'sr-only' : 'field-label'}>
@@ -24,6 +26,11 @@ function FieldShell({ id, label, hideLabel, unit, hint, error, width, children }
         {unit ? <span className="field-unit">{unit}</span> : null}
       </div>
       {hint ? <div className="field-hint">{hint}</div> : null}
+      {note ? (
+        <div className="field-note" role="status">
+          {note}
+        </div>
+      ) : null}
       {error ? (
         <div className="field-error" id={`${id}-err`} role="alert">
           {error}
@@ -99,8 +106,10 @@ export function TextField(props: TextFieldProps) {
 export interface NumberFieldProps extends CommonProps {
   /** undefined shows an empty box (only useful with `onClear`). */
   value: number | undefined;
-  /** Called on blur or Enter with a finite number clamped to [min, max]. */
+  /** Called on blur or Enter with a finite number inside [min, max]. */
   onCommit: (value: number) => void;
+  /** Accept whole numbers only: an entry with decimals is rounded. */
+  integer?: boolean;
   /** If given, emptying the box is allowed and calls this. */
   onClear?: () => void;
   min?: number;
@@ -110,12 +119,41 @@ export interface NumberFieldProps extends CommonProps {
   placeholder?: string;
 }
 
-/** Number input that commits on blur or Enter. Out-of-range entries are clamped; non-numbers revert. */
+/**
+ * What a typed entry becomes, and what to tell the user when that is not
+ * what they typed. `value: null` = not a number, keep the old value.
+ */
+export function resolveNumberEntry(
+  text: string,
+  limits: { min?: number; max?: number; integer?: boolean },
+): { value: number | null; note?: string } {
+  const show = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 6 });
+  let n = Number(text.trim());
+  if (text.trim() === '' || Number.isNaN(n)) return { value: null, note: 'That is not a number, so the value was kept.' };
+  const { min, max, integer } = limits;
+  if (max !== undefined && n > max) return { value: max, note: `Too large: the most this field takes is ${show(max)}.` };
+  if (min !== undefined && n < min) return { value: min, note: `Too small: the least this field takes is ${show(min)}.` };
+  if (!Number.isFinite(n)) return { value: null, note: 'That number is too large, so the value was kept.' };
+  if (integer && !Number.isInteger(n)) {
+    n = Math.round(n);
+    if (min !== undefined && n < min) n = Math.ceil(min);
+    if (max !== undefined && n > max) n = Math.floor(max);
+    return { value: n, note: `This field takes whole numbers, so the entry was rounded to ${show(n)}.` };
+  }
+  return { value: n };
+}
+
+/**
+ * Number input that commits on blur or Enter. An entry outside [min, max] is
+ * changed to the nearest allowed value and the field says so; something that
+ * is not a number keeps the old value.
+ */
 export function NumberField(props: NumberFieldProps) {
   const { label, hideLabel, hint, error, width, disabled, value, onCommit, onClear, min, max, step, unit, placeholder } =
     props;
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
+  const [note, setNote] = useState<string | undefined>(undefined);
   const commit = () => {
     if (draft === null) return;
     const text = draft.trim();
@@ -124,14 +162,12 @@ export function NumberField(props: NumberFieldProps) {
       if (onClear && value !== undefined) onClear();
       return;
     }
-    let n = Number(text);
-    if (!Number.isFinite(n)) return;
-    if (min !== undefined && n < min) n = min;
-    if (max !== undefined && n > max) n = max;
-    if (n !== value) onCommit(n);
+    const entry = resolveNumberEntry(text, { min, max, integer: props.integer });
+    setNote(entry.note);
+    if (entry.value !== null && entry.value !== value) onCommit(entry.value);
   };
   return (
-    <FieldShell id={id} label={label} hideLabel={hideLabel} unit={unit} hint={hint} error={error} width={width}>
+    <FieldShell id={id} label={label} hideLabel={hideLabel} unit={unit} hint={hint} error={error} note={note} width={width}>
       <input
         id={id}
         className="input num"
@@ -145,7 +181,10 @@ export function NumberField(props: NumberFieldProps) {
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-err` : undefined}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setNote(undefined);
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit();

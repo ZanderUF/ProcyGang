@@ -96,7 +96,7 @@ export function Scrubber({ scenario, run, t, tEnd, seed, onSeek }: ScrubberProps
       <ul className="sr-only">
         {markers.map((m) => (
           <li key={m.key}>
-            {m.detail} (day {formatDays(m.day)})
+            {m.tone === 'target' ? m.detail : `${m.detail} (day ${formatDays(m.day)})`}
           </li>
         ))}
       </ul>

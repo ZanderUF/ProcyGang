@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import type { Person, RunResult, Scenario, Snapshot } from '../../engine';
 import { findStage, personStatuses } from './runData';
 import type { PersonStatus } from './runData';
@@ -10,6 +11,8 @@ interface RosterProps {
   onToggle: (open: boolean) => void;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** Set to the list of cards while the roster is open, so the run view can measure what they cover. */
+  cardsRef?: RefObject<HTMLUListElement | null>;
 }
 
 type Mode = 'working' | 'reserved' | 'free';
@@ -45,9 +48,10 @@ function pct(share: number): number {
 /**
  * The team beside the flow, in every overlay: what each person is doing at
  * the playhead and how loaded they have been from day 0 up to it. Collapsed
- * it is one line of names; open, a card per person.
+ * it is one line of names; open, a card per person. The cards float over the
+ * top of the map (see .rv-roster-grid) rather than taking height from it.
  */
-export function Roster({ scenario, run, snapshot, open, onToggle, selectedId, onSelect }: RosterProps) {
+export function Roster({ scenario, run, snapshot, open, onToggle, selectedId, onSelect, cardsRef }: RosterProps) {
   const deliverables = new Map(scenario.project.deliverables.map((d) => [d.id, d]));
   const groups = new Map(scenario.org.groups.map((g) => [g.id, g.name]));
   const statuses = personStatuses(scenario, run, snapshot);
@@ -124,7 +128,7 @@ export function Roster({ scenario, run, snapshot, open, onToggle, selectedId, on
         )}
       </div>
       {open ? (
-        <ul className="rv-roster-grid" id="rv-roster-body">
+        <ul className="rv-roster-grid" id="rv-roster-body" ref={cardsRef}>
           {people.map((person, i) => {
             const status = statuses[i];
             if (!status) return null;

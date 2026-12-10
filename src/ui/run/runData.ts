@@ -16,6 +16,7 @@ import type {
   StageKind,
 } from '../../engine';
 import { validateScenario } from '../../model';
+import { formatDeadline, formatDeadlineShort } from '../results/format';
 
 export const DAYS_PER_WEEK = 5;
 
@@ -309,8 +310,9 @@ export function runMarkers(scenario: Scenario, run: RunResult, tEnd: number): Ma
       key: '@target',
       day: target,
       at: beyond ? tEnd : Math.max(0, target),
-      text: `target wk ${weekOf(target)}${beyond ? ' →' : ''}`,
-      detail: `Target finish: week ${weekOf(target)}${beyond ? ', beyond the end of this track' : ''}`,
+      // A target is a deadline, the END of a day: worded as in the results panel ("end of week 20"), not as the week after.
+      text: `target ${formatDeadlineShort(target)}${beyond ? ' →' : ''}`,
+      detail: `Target finish: ${formatDeadline(target)}${beyond ? ', beyond the end of this track' : ''}`,
       tone: 'target',
     },
   ];

@@ -1,18 +1,25 @@
 /**
- * The starter scenario: a small sensor module with two boards, an enclosure,
- * a test fixture, firmware and documents, built by eight people over about
- * 35 weeks.
+ * The starter scenario: a small sensor module with three boards, three
+ * mechanical parts, firmware and documents, built by eight people over about
+ * 40 weeks.
  *
  * Shape of the workload (measured, 1,000 runs per organization preset):
- *  - The two firmware engineers are the busiest function, working about
- *    three quarters of the run; work queues for them at Firmware and Code
- *    review.
- *  - The single systems engineer is the early bottleneck: every deliverable
- *    starts with requirements or a document, so work queues at Requirements
- *    and document Review in the first weeks.
- *  - Hardware people are busy in bursts around the boards and the enclosure;
- *    one electrical and one mechanical engineer give this project half their
- *    time (allocation 0.5).
+ *  - In a product team seven of the eight people are busy 55-67% of the run.
+ *    Hardware work starts on day 0 and runs alongside the firmware, so no
+ *    function sits idle while another finishes.
+ *  - One electrical and one mechanical engineer give this project half their
+ *    time (allocation 0.5), and the lead electrical and mechanical engineers
+ *    70% and 80%.
+ *  - The single test engineer is needed in bursts (about a quarter of the
+ *    run): board bring-up, integration tests and document reviews arrive
+ *    together in the second half. Larger test tasks were tried and pushed that
+ *    person's peak four-week load to 300-400% in every structure.
+ *  - Work queues for the two firmware engineers (three firmware items, one
+ *    waits) and for the electrical engineers (the fit check of each
+ *    mechanical part waits behind board design).
+ *  - Peak four-week load is driven by the single test and systems engineers.
+ *    As shared specialists (functional, matrix, hybrid) every assignment
+ *    costs them a pooled wait and a hand-off, so the same work piles higher.
  *
  * Every number here is a hand-entered default, recorded in `sources` as
  * "template" (FR-P0).
@@ -34,20 +41,12 @@ const processes: ProcessFlow[] = [
     kind: 'hardware',
     stages: [
       {
-        id: 'hw-req',
-        name: 'Requirements',
-        kind: 'work',
-        skill: 'systems',
-        effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
-        defectProb: 0.1,
-      },
-      {
         id: 'hw-schematic',
         name: 'Schematic & layout',
         kind: 'work',
         skill: 'electrical',
-        effort: { kind: 'triangular', min: 10, mode: 16, max: 26 },
-        defectProb: 0.3,
+        effort: { kind: 'triangular', min: 28, mode: 42, max: 64 },
+        defectProb: 0.2,
         reworkEffortFactor: 0.4,
       },
       {
@@ -69,8 +68,8 @@ const processes: ProcessFlow[] = [
         name: 'Bring-up test',
         kind: 'test',
         skill: 'test',
-        effort: { kind: 'triangular', min: 4, mode: 6, max: 10 },
-        catchProb: 0.8,
+        effort: { kind: 'triangular', min: 3, mode: 5, max: 8 },
+        catchProb: 0.75,
         reworkTo: 'hw-schematic',
       },
     ],
@@ -81,27 +80,28 @@ const processes: ProcessFlow[] = [
     kind: 'hardware',
     stages: [
       {
-        id: 'me-req',
-        name: 'Requirements',
-        kind: 'work',
-        skill: 'systems',
-        effort: { kind: 'triangular', min: 1, mode: 1.5, max: 3 },
-        defectProb: 0.1,
-      },
-      {
         id: 'me-design',
         name: 'Mechanical design',
         kind: 'work',
         skill: 'mechanical',
-        effort: { kind: 'triangular', min: 10, mode: 15, max: 24 },
-        defectProb: 0.25,
+        effort: { kind: 'triangular', min: 25, mode: 38, max: 58 },
+        defectProb: 0.2,
         reworkEffortFactor: 0.4,
+      },
+      {
+        id: 'me-check',
+        name: 'Electrical fit check',
+        kind: 'review',
+        skill: 'electrical',
+        effort: { kind: 'triangular', min: 1, mode: 2, max: 4 },
+        catchProb: 0.4,
+        reworkTo: 'me-design',
       },
       {
         id: 'me-review',
         name: 'Design review',
         kind: 'gate',
-        catchProb: 0.5,
+        catchProb: 0.4,
         reworkTo: 'me-design',
       },
       {
@@ -113,10 +113,10 @@ const processes: ProcessFlow[] = [
       },
       {
         id: 'me-fit',
-        name: 'Fit check',
+        name: 'Fit test',
         kind: 'test',
         skill: 'mechanical',
-        effort: { kind: 'triangular', min: 2, mode: 3, max: 5 },
+        effort: { kind: 'triangular', min: 3, mode: 5, max: 8 },
         catchProb: 0.8,
         reworkTo: 'me-design',
       },
@@ -134,6 +134,13 @@ const processes: ProcessFlow[] = [
         skill: 'firmware',
         effort: { kind: 'triangular', min: 2, mode: 3, max: 6 },
         defectProb: 0.1,
+      },
+      {
+        id: 'fw-spec-review',
+        name: 'Spec review',
+        kind: 'gate',
+        catchProb: 0.3,
+        reworkTo: 'fw-spec',
       },
       {
         id: 'fw-code',
@@ -158,16 +165,9 @@ const processes: ProcessFlow[] = [
         name: 'Integration test',
         kind: 'test',
         skill: 'test',
-        effort: { kind: 'triangular', min: 2, mode: 4, max: 7 },
+        effort: { kind: 'triangular', min: 3, mode: 4, max: 7 },
         catchProb: 0.75,
         reworkTo: 'fw-code',
-      },
-      {
-        id: 'fw-release',
-        name: 'Release',
-        kind: 'work',
-        skill: 'firmware',
-        effort: { kind: 'fixed', value: 0.5 },
       },
     ],
   },
@@ -181,7 +181,7 @@ const processes: ProcessFlow[] = [
         name: 'Draft',
         kind: 'work',
         skill: 'systems',
-        effort: { kind: 'triangular', min: 2, mode: 4, max: 7 },
+        effort: { kind: 'triangular', min: 12, mode: 18, max: 28 },
         defectProb: 0.2,
         reworkEffortFactor: 0.3,
       },
@@ -189,8 +189,8 @@ const processes: ProcessFlow[] = [
         id: 'doc-review',
         name: 'Review',
         kind: 'review',
-        skill: 'systems',
-        effort: { kind: 'triangular', min: 0.5, mode: 1, max: 2 },
+        skill: 'test',
+        effort: { kind: 'triangular', min: 1, mode: 2, max: 3 },
         catchProb: 0.6,
         reworkTo: 'doc-draft',
       },
@@ -206,7 +206,7 @@ const deliverables: Deliverable[] = [
     kind: 'digital',
     type: 'requirements',
     processId: 'doc',
-    size: 1,
+    size: 0.8,
     dependsOn: [],
   },
   {
@@ -216,7 +216,16 @@ const deliverables: Deliverable[] = [
     type: 'specification',
     processId: 'doc',
     size: 0.8,
-    dependsOn: [],
+    dependsOn: [{ deliverableId: 'req-spec', upstreamStageId: 'doc-draft' }],
+  },
+  {
+    id: 'test-plan',
+    name: 'Test plan',
+    kind: 'digital',
+    type: 'plan',
+    processId: 'doc',
+    size: 1.2,
+    dependsOn: [{ deliverableId: 'req-spec' }],
   },
   {
     id: 'main-board',
@@ -225,7 +234,7 @@ const deliverables: Deliverable[] = [
     type: 'board',
     processId: 'hw-board',
     size: 1.2,
-    dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'hw-schematic' }],
+    dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'hw-review' }],
   },
   {
     id: 'sensor-board',
@@ -234,7 +243,19 @@ const deliverables: Deliverable[] = [
     type: 'board',
     processId: 'hw-board',
     size: 0.8,
-    dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'hw-schematic' }],
+    dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'hw-review' }],
+  },
+  {
+    id: 'power-board',
+    name: 'Power board',
+    kind: 'hardware',
+    type: 'board',
+    processId: 'hw-board',
+    size: 0.9,
+    dependsOn: [
+      { deliverableId: 'main-board', upstreamStageId: 'hw-review' },
+      { deliverableId: 'if-spec', blockedStageId: 'hw-review' },
+    ],
   },
   {
     id: 'enclosure',
@@ -243,7 +264,7 @@ const deliverables: Deliverable[] = [
     type: 'mechanical part',
     processId: 'hw-mech',
     size: 1.5,
-    dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'me-design' }],
+    dependsOn: [{ deliverableId: 'req-spec', blockedStageId: 'me-review' }],
   },
   {
     id: 'test-fixture',
@@ -251,8 +272,35 @@ const deliverables: Deliverable[] = [
     kind: 'hardware',
     type: 'fixture',
     processId: 'hw-mech',
-    size: 0.6,
-    dependsOn: [{ deliverableId: 'if-spec', blockedStageId: 'me-design' }],
+    size: 0.7,
+    dependsOn: [{ deliverableId: 'if-spec', blockedStageId: 'me-review' }],
+  },
+  {
+    id: 'heat-sink',
+    name: 'Heat sink & brackets',
+    kind: 'hardware',
+    type: 'mechanical part',
+    processId: 'hw-mech',
+    size: 0.9,
+    dependsOn: [{ deliverableId: 'main-board', upstreamStageId: 'hw-review' }],
+  },
+  {
+    id: 'design-desc',
+    name: 'Design description',
+    kind: 'digital',
+    type: 'specification',
+    processId: 'doc',
+    size: 1.4,
+    dependsOn: [{ deliverableId: 'main-board', upstreamStageId: 'hw-review' }],
+  },
+  {
+    id: 'user-guide',
+    name: 'User guide',
+    kind: 'digital',
+    type: 'manual',
+    processId: 'doc',
+    size: 1.2,
+    dependsOn: [{ deliverableId: 'fw-app', upstreamStageId: 'fw-review' }],
   },
   {
     id: 'fw-drivers',
@@ -262,7 +310,7 @@ const deliverables: Deliverable[] = [
     processId: 'fw',
     size: 1.4,
     dependsOn: [
-      { deliverableId: 'if-spec', blockedStageId: 'fw-code' },
+      { deliverableId: 'if-spec', blockedStageId: 'fw-integration' },
       { deliverableId: 'main-board', upstreamStageId: 'hw-fab', blockedStageId: 'fw-integration' },
     ],
   },
@@ -285,7 +333,10 @@ const deliverables: Deliverable[] = [
     type: 'code',
     processId: 'fw',
     size: 1.0,
-    dependsOn: [{ deliverableId: 'test-fixture', blockedStageId: 'fw-integration' }],
+    dependsOn: [
+      { deliverableId: 'if-spec', upstreamStageId: 'doc-draft' },
+      { deliverableId: 'test-fixture', blockedStageId: 'fw-integration' },
+    ],
   },
   {
     id: 'test-report',
@@ -293,7 +344,7 @@ const deliverables: Deliverable[] = [
     kind: 'digital',
     type: 'report',
     processId: 'doc',
-    size: 0.8,
+    size: 0.5,
     dependsOn: [
       { deliverableId: 'main-board' },
       { deliverableId: 'sensor-board' },
@@ -359,9 +410,9 @@ function person(
 }
 
 const people: Person[] = [
-  person('p-electrical-1', 'Electrical 1', 'electrical', 1.2, 0.2, 0.8, 900, 1),
+  person('p-electrical-1', 'Electrical 1', 'electrical', 1.2, 0.2, 0.8, 900, 0.7),
   person('p-electrical-2', 'Electrical 2', 'electrical', 0.9, 0.3, 1.2, 700, 0.5),
-  person('p-mechanical-1', 'Mechanical 1', 'mechanical', 1.1, 0.2, 0.9, 850, 1),
+  person('p-mechanical-1', 'Mechanical 1', 'mechanical', 1.1, 0.2, 0.9, 850, 0.8),
   person('p-mechanical-2', 'Mechanical 2', 'mechanical', 0.9, 0.3, 1.1, 700, 0.5),
   person('p-firmware-1', 'Firmware 1', 'firmware', 1.2, 0.2, 0.8, 900, 1),
   person('p-firmware-2', 'Firmware 2', 'firmware', 0.95, 0.3, 1.15, 750, 1),
@@ -372,14 +423,16 @@ const people: Person[] = [
 /**
  * Tuned against batches of 1,000 runs of each organization preset (seeds
  * 1-1000) so that the sample is neither trivially easy nor hopeless:
- *  - Targets sit where the default matrix organization reaches them in
- *    roughly a quarter to a third of runs; a product team reaches them in most.
- *  - Worst values sit a little beyond the matrix organization's P90.
- *  - Scores come out near 80 (product), 60-65 (hybrid, functional) and 40
- *    (matrix). `model.test.ts` pins these bands loosely.
+ *  - Day and cost targets sit where a product team reaches them in roughly
+ *    60-70% of runs and the default matrix organization in 15-40%.
+ *  - Worst values sit near the matrix organization's P90.
+ *  - The load target (250%) is reached by a product team in about 83% of
+ *    runs, so it scores 100 there at P80, and in 58-68% of runs elsewhere.
+ *  - Scores come out near 76 (product), 70 (hybrid), 63 (functional) and 38
+ *    (matrix). `sample.tuning.test.ts` pins these bands loosely.
  * The finish target is the project's target day, so the two never disagree.
  */
-const TARGET_DAY = 175;
+const TARGET_DAY = 200;
 
 const scorecard: Scorecard = {
   percentile: 80,
@@ -388,12 +441,12 @@ const scorecard: Scorecard = {
       id: 'obj-prototype',
       label: 'Time to first prototype',
       metric: 'milestone:first-prototype',
-      target: 100,
-      worst: 160,
+      target: 130,
+      worst: 190,
       weight: 3,
     },
-    { id: 'obj-finish', label: 'Finish date', metric: 'finishDay', target: TARGET_DAY, worst: 250, weight: 2 },
-    { id: 'obj-cost', label: 'Cost', metric: 'cost', target: 950000, worst: 1400000, weight: 2 },
+    { id: 'obj-finish', label: 'Finish date', metric: 'finishDay', target: TARGET_DAY, worst: 280, weight: 2 },
+    { id: 'obj-cost', label: 'Cost', metric: 'cost', target: 1100000, worst: 1550000, weight: 2 },
     {
       id: 'obj-quality',
       label: 'Quality (escaped defects)',
@@ -404,12 +457,12 @@ const scorecard: Scorecard = {
     },
     {
       // 1 = someone fully busy for four weeks with nothing waiting for them;
-      // the single systems engineer starts with several items in line.
+      // 2.5 = on average one and a half more items waiting in line.
       id: 'obj-load',
       label: 'Team load (peak four-week load)',
       metric: 'peakUtilization',
-      target: 2,
-      worst: 7,
+      target: 2.5,
+      worst: 4.5,
       weight: 1,
     },
   ],
@@ -426,7 +479,7 @@ export function sampleScenario(): Scenario {
     project: {
       name: 'Sensor module rev B',
       targetDay: TARGET_DAY,
-      budget: 1050000,
+      budget: 1200000,
       deliverables: structuredClone(deliverables),
       milestones: structuredClone(milestones),
     },

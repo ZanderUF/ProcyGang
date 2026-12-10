@@ -39,3 +39,11 @@ export function approvalSummary(scenario: Scenario): ApprovalSummary {
   const typical = perGate.length > 0 ? mean(perGate) : all.length > 0 ? mean(all) : 0;
   return { typical: Math.round(typical * 10) / 10, max };
 }
+
+/**
+ * The noun that goes with a number shown next to it: "1 level", "2 levels",
+ * "1.5 levels", "0 levels". Only exactly 1 is singular.
+ */
+export function countNoun(n: number, one: string, many = `${one}s`): string {
+  return n === 1 ? one : many;
+}

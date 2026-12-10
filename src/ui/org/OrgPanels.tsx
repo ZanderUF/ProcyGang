@@ -1,8 +1,10 @@
 import { approvalLevels, effectiveCapacity, hasTwoLeads } from '../../engine/org';
 import type { GroupKind, OrgEffects, Scenario } from '../../engine/types';
+import { MAX_COST_PER_DAY, MAX_VARIABILITY } from '../../model';
 import type { ValidationIssue } from '../../model';
 import { CheckField, NumberField, SelectField, Slider, Tag, TextField, formatNumber } from '../components';
-import { approvalChain, deleteBlocker, deleteGroup, movePerson, patchGroup, patchPerson, removePerson, subtreeIds } from './orgEdits';
+import { approvalChain, deleteBlocker, deleteGroup, movePerson, patchGroup, patchPerson, removePerson, setEffect, subtreeIds } from './orgEdits';
+import { approvalSummary, countNoun } from './orgStats';
 
 type Update = (recipe: (s: Scenario) => Scenario, coalesceKey?: string) => void;
 
@@ -39,6 +41,7 @@ export function PersonPanel({
   const capacity = effectiveCapacity(person, effects.switchingCost);
   const levels = approvalLevels(org, person);
   const chain = approvalChain(org, person);
+  const approval = approvalSummary(scenario);
   const stages = [
     ...new Set(scenario.processes.flatMap((p) => p.stages.filter((s) => s.skill === person.skill).map((s) => s.name))),
   ];
@@ -126,17 +129,21 @@ export function PersonPanel({
               <NumberField
                 label="Cost per day"
                 min={0}
+                max={MAX_COST_PER_DAY}
                 step={50}
                 value={person.costPerDay}
+                error={issueAt(issues, `${base}.costPerDay`)}
+                hint="Cost units for a full day"
                 onCommit={(costPerDay) => patch({ costPerDay })}
               />
               <NumberField
                 label="Variability"
                 min={0}
-                max={1.5}
+                max={MAX_VARIABILITY}
                 step={0.05}
                 value={person.variability}
-                hint="Spread of task durations, about 0.1 to 0.4"
+                error={issueAt(issues, `${base}.variability`)}
+                hint={`Spread of task durations, about 0.1 to 0.4; at most ${MAX_VARIABILITY}`}
                 onCommit={(variability) => patch({ variability })}
               />
               <NumberField
@@ -196,10 +203,22 @@ export function PersonPanel({
           <span>{chain.join(' → ')}</span>
         </div>
         <div className="side-row">
-          <span>Approval levels</span>
+          <span>Approval levels for {person.name}</span>
           <span>
             <b className="mono">{levels}</b>, about{' '}
             <b className="mono">{formatNumber(levels * effects.approvalDaysPerLevel, 1)}</b> d per gate
+          </span>
+        </div>
+        <div className="side-row">
+          <span>Approval levels, typical gate</span>
+          <span>
+            <b className="mono">{formatNumber(approval.typical, 1)}</b> {countNoun(approval.typical, 'level')}
+          </span>
+        </div>
+        <div className="side-row">
+          <span>Approval levels, highest for anyone</span>
+          <span>
+            <b className="mono">{approval.max}</b> {countNoun(approval.max, 'level')}
           </span>
         </div>
       </div>
@@ -389,9 +408,7 @@ export function EffectsPanel({ effects, update }: { effects: OrgEffects; update:
           value={effects[e.key]}
           format={e.format}
           hint={e.hint}
-          onChange={(v) =>
-            update((s) => ({ ...s, effects: { ...s.effects, [e.key]: Math.round(v * 1000) / 1000 } }), `effect:${e.key}`)
-          }
+          onChange={(v) => update((s) => setEffect(s, e.key, Math.round(v * 1000) / 1000), `effect:${e.key}`)}
         />
       ))}
     </div>

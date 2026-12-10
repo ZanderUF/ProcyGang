@@ -56,7 +56,7 @@ const Rows = memo(function Rows({ scenario, run, tEnd, selectedId, onSelect, onS
         const actualText = finish !== undefined ? `finished day ${formatDays(finish)} (week ${weekOf(finish)})` : 'not finished';
         const slip = plan && finish !== undefined ? finish - plan.finish : undefined;
         return (
-          <div key={item.id} className={`rv-tl-row${selected ? ' rv-tl-row-selected' : ''}`} role="row">
+          <div key={item.id} className={`rv-tl-row${selected ? ' rv-tl-row-selected' : ''}`} role="row" data-item={item.id}>
             <button
               type="button"
               className="rv-tl-name"

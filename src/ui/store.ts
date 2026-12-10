@@ -270,6 +270,51 @@ function blankScenario(name: string): Scenario {
   return applyOrgPreset(scenario, 'product');
 }
 
+/**
+ * Key of the family a scenario belongs to: the scenario it was first copied
+ * from, found by following `basedOn`. A scenario made with "New scenario" or
+ * imported on its own is a family of one. Variants are only compared, and
+ * only run together, within a family: figures of different projects say
+ * nothing about each other.
+ *
+ * The key is an id; it may be that of a scenario that has since been deleted
+ * (see `deleteScenario`, which keeps the copies of a deleted scenario together).
+ */
+export function familyKey(scenario: Scenario, scenarios: readonly Scenario[]): string {
+  const byId = new Map(scenarios.map((s) => [s.id, s]));
+  const path = [scenario.id];
+  let current = scenario;
+  for (;;) {
+    const parentId = current.basedOn;
+    if (typeof parentId !== 'string' || parentId === '') return current.id;
+    const loopStart = path.indexOf(parentId);
+    // Hand-edited data can point in a circle: every member of it gets the same key.
+    if (loopStart >= 0) return path.slice(loopStart).sort()[0] ?? current.id;
+    const parent = byId.get(parentId);
+    if (!parent) return parentId;
+    path.push(parentId);
+    current = parent;
+  }
+}
+
+/** The scenarios of the same family as `scenario` (itself included), in list order. */
+export function familyOf(scenario: Scenario, scenarios: readonly Scenario[]): Scenario[] {
+  const key = familyKey(scenario, scenarios);
+  return scenarios.filter((s) => s.id === scenario.id || familyKey(s, scenarios) === key);
+}
+
+/** All scenarios grouped into families, in order of first appearance. */
+export function scenarioFamilies(scenarios: readonly Scenario[]): { key: string; variants: Scenario[] }[] {
+  const groups = new Map<string, Scenario[]>();
+  for (const s of scenarios) {
+    const key = familyKey(s, scenarios);
+    const list = groups.get(key);
+    if (list) list.push(s);
+    else groups.set(key, [s]);
+  }
+  return [...groups].map(([key, variants]) => ({ key, variants }));
+}
+
 /** "Matrix copy (2)" → "Matrix", so copies of copies do not pile up suffixes. */
 function copyBaseName(name: string): string {
   return name.replace(/( copy)?( \(\d+\))?$/, '').trim() || name;
@@ -346,7 +391,13 @@ export const useAppStore = create<AppState>((set, get) => {
       if (state.scenarios.length <= 1) return;
       const index = state.scenarios.findIndex((s) => s.id === id);
       if (index < 0) return;
-      const scenarios = state.scenarios.filter((s) => s.id !== id);
+      const removed = state.scenarios[index];
+      // Copies of the deleted scenario stay one family: they move up to what it
+      // was copied from, or keep pointing at its id when it was the first.
+      const parentId = removed?.basedOn;
+      const scenarios = state.scenarios
+        .filter((s) => s.id !== id)
+        .map((s) => (s.basedOn === id && typeof parentId === 'string' && parentId !== '' ? { ...s, basedOn: parentId } : s));
       const history = { ...state.history };
       delete history[id];
       const fallback = scenarios[Math.min(index, scenarios.length - 1)];
@@ -404,6 +455,8 @@ export const useAppStore = create<AppState>((set, get) => {
       const scenario: Scenario = {
         ...data,
         id: clash ? newId('scn') : data.id,
+        // A file exported from a scenario that is still here comes in as a variant of it.
+        basedOn: clash ? data.id : (data.basedOn ?? null),
         name: uniqueName(data.name.trim() || 'Imported scenario', state.scenarios),
       };
       set({
@@ -461,6 +514,12 @@ useAppStore.subscribe((state, prev) => {
     save(state);
   }
 });
+
+/** The variants of the active scenario's family (the active one included), in list order. */
+export function activeFamily(state: Pick<AppState, 'scenarios' | 'activeId'>): Scenario[] {
+  const active = state.scenarios.find((s) => s.id === state.activeId) ?? state.scenarios[0];
+  return active ? familyOf(active, state.scenarios) : [];
+}
 
 /** The scenario being edited and shown. */
 export function useActiveScenario(): Scenario {

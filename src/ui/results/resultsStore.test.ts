@@ -209,6 +209,26 @@ describe('deleting a variant (UI-13)', () => {
     expect(Object.keys(entries).sort()).toEqual(ids.slice(1).sort());
   });
 
+  it('"run all" covers the variants of the active scenario only, not other projects', async () => {
+    const sampleIds = useAppStore.getState().scenarios.map((s) => s.id);
+    const fresh = useAppStore.getState().newScenario();
+    // The new scenario is active and is a family of one.
+    useResultsStore.getState().runAll(10);
+    expect(useResultsStore.getState().queue.total).toBe(1);
+    await waitUntil(() => useResultsStore.getState().status !== 'running');
+    expect(Object.keys(useResultsStore.getState().entries)).toEqual([fresh]);
+
+    // Back on the sample: its two variants run, the new scenario does not run again.
+    const before = useResultsStore.getState().entries[fresh];
+    useAppStore.getState().setActive(sampleIds[0] as string);
+    useResultsStore.getState().runAll(10);
+    expect(useResultsStore.getState().queue.total).toBe(sampleIds.length);
+    await waitUntil(() => useResultsStore.getState().status !== 'running');
+    const entries = useResultsStore.getState().entries;
+    expect(Object.keys(entries).sort()).toEqual([...sampleIds, fresh].sort());
+    expect(entries[fresh]).toBe(before);
+  });
+
   it('drops the results and error of a scenario that no longer exists', () => {
     const keep = active();
     const entry = entryFor(keep, 5);

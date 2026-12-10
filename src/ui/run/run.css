@@ -1,5 +1,5 @@
 /* Run view: flow map, transport, scrubber, timeline. Tokens come from ../theme.css. */
-.rv { height: 100%; min-width: 0; display: flex; flex-direction: column; }
+.rv { height: 100%; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .rv-toolbar {
   flex: none;
   padding: 8px 16px 6px;
@@ -9,7 +9,8 @@
   flex-wrap: wrap;
   gap: 8px 16px;
 }
-.rv-body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 4px 16px 6px; }
+/* The only part of the run view that scrolls. position: relative keeps what is positioned inside it scrolling with it. */
+.rv-body { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: 4px 16px 6px; }
 .rv-foot {
   flex: none;
   padding: 6px 16px 8px;
@@ -18,6 +19,10 @@
   gap: 6px;
   border-top: 1px solid var(--border-soft);
 }
+/* Legend and live figures. The detail strip of a selected item floats over them, so the map above keeps its place. */
+.rv-foot-info { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.rv-detail-float { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; min-height: 100%; display: flex; }
+.rv-detail-float > .rv-detail { flex: 1; max-height: 148px; overflow: auto; box-shadow: 0 -4px 14px rgba(23, 33, 43, 0.16); }
 .rv-empty { color: var(--muted); padding: 24px 8px; }
 
 /* Overlay switch */
@@ -155,7 +160,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.rv-station:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; z-index: 1; }
+/* Above the tokens and chips, so its caption in full (.rv-station-tip) is not covered. */
+.rv-station:focus-visible { outline: 2px solid var(--select); outline-offset: 2px; z-index: 4; }
 .rv-station-gate { border: 3px double var(--line); }
 .rv-station-wait { border: 1.5px dashed var(--line); }
 .rv-station-bottleneck { border-color: var(--alert); box-shadow: 0 0 0 1px var(--alert); }
@@ -178,6 +184,9 @@
   line-clamp: 2;
 }
 .rv-map-narrow .rv-station-sub { line-height: 12px; }
+/* Lanes squeezed to fit a short pane: less padding, and captions keep to one line. */
+.rv-map-compact .rv-station { padding: 1px 4px; }
+.rv-map-compact .rv-station-sub { -webkit-line-clamp: 1; line-clamp: 1; }
 /* Captions wrap to two lines before they are cut. */
 .rv-station-sub {
   max-width: 100%;
@@ -192,6 +201,35 @@
   line-clamp: 2;
   overflow: hidden;
 }
+/*
+ * Queues overlay: a count beside the legend's own token mark for each state,
+ * which fits where the words ("1 blocked · 2 waiting for a person") were cut.
+ * The words are in the station's tooltip and, on keyboard focus, in .rv-station-tip.
+ */
+.rv-counts { max-width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 7px; font-size: 10.5px; line-height: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.rv-map-compact .rv-counts { flex-wrap: nowrap; overflow: hidden; }
+.rv-count { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-weight: 500; }
+.rv-count .rv-tok { width: 9px; height: 9px; border-width: 1.5px; background-size: 9px 9px; }
+.rv-station-tip {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 14px);
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: 260px;
+  padding: 4px 8px;
+  background: var(--ink);
+  color: #fff;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 15px;
+  font-weight: 400;
+  text-align: left;
+  pointer-events: none;
+}
+.rv-station:focus-visible .rv-station-tip { display: block; }
 .rv-kind {
   position: absolute;
   top: -8px;
@@ -236,28 +274,36 @@
   padding: 0;
   border: 0;
   cursor: pointer;
+  /* Above the chips, which hang down to within 2 px of the tray: the whole target stays the token's. */
+  z-index: 2;
   transition: transform 320ms cubic-bezier(0.3, 0.7, 0.3, 1), opacity 160ms;
 }
-/* 24 px target around the 14 px token (tokens are 24 px apart). */
-.rv-token::after { content: ''; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; transform: translate(-50%, -50%); }
+/*
+ * 24 px target centred on the 14 px token (tokens are 24 px apart). inset is
+ * measured from the token's padding box, which a border makes smaller, so the
+ * border width is taken off again: the target is the same square for every state.
+ */
+.rv-token { --bw: 0px; }
+.rv-token::after { content: ''; position: absolute; inset: calc(-5px - var(--bw)); }
 .rv-token:hover { filter: brightness(0.9); }
 .rv-token-hw { --k: var(--hw); border-radius: 3px; }
 .rv-token-sw { --k: var(--sw); border-radius: 50%; }
 .rv-token-active { background: var(--k); }
-.rv-token-queued { background: #fff; border: 2px solid var(--k); }
+.rv-token-queued { --bw: 2px; background: #fff; border: 2px solid var(--k); }
 .rv-token-blocked { background: var(--ink); }
 .rv-token-waiting {
+  --bw: 1.5px;
   background: repeating-linear-gradient(135deg, var(--k) 0 2.5px, #fff 2.5px 5px);
   border: 1.5px solid var(--k);
 }
-.rv-token-handoff { background: linear-gradient(to top, var(--k) 50%, #fff 50%); border: 2px solid var(--k); }
-.rv-token-not-started { background: #fff; border: 1.5px dashed var(--k); }
+.rv-token-handoff { --bw: 2px; background: linear-gradient(to top, var(--k) 50%, #fff 50%); border: 2px solid var(--k); }
+.rv-token-not-started { --bw: 1.5px; background: #fff; border: 1.5px dashed var(--k); }
 .rv-token-done {
   background: var(--k) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.3l2.4 2.4 4.6-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
 }
 .rv-token-rework { box-shadow: 0 0 0 1px #fff, 0 0 0 3px var(--ink); }
-.rv-token-selected { outline: 2px solid var(--select); outline-offset: 4px; z-index: 2; }
-.rv-token:focus-visible { outline: 2px solid var(--select); outline-offset: 4px; z-index: 2; }
+.rv-token-selected { outline: 2px solid var(--select); outline-offset: 4px; z-index: 3; }
+.rv-token:focus-visible { outline: 2px solid var(--select); outline-offset: 4px; z-index: 3; }
 .rv-token-hidden { opacity: 0; pointer-events: none; }
 .rv-overflow {
   position: absolute;
@@ -270,8 +316,12 @@
   text-align: center;
 }
 
-/* Team roster: one line when closed, a card per person when open. */
-.rv-roster { flex: none; padding: 0 16px 4px; display: flex; flex-direction: column; gap: 4px; }
+/*
+ * Team roster: one line when closed, a card per person when open. The cards
+ * float over the top of the map instead of pushing it down, so opening the
+ * roster never costs the map its height.
+ */
+.rv-roster { position: relative; z-index: 6; flex: none; padding: 0 16px 4px; display: flex; flex-direction: column; gap: 4px; }
 .rv-roster-head { display: flex; align-items: flex-start; gap: 12px; min-height: 24px; }
 .rv-roster-head > .rv-roster-sum, .rv-roster-head > .rv-roster-line { padding-top: 3px; }
 .rv-roster-toggle {
@@ -304,8 +354,17 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
   gap: 6px;
-  max-height: 166px;
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 100%;
+  max-height: min(250px, 42vh);
   overflow: auto;
+  padding: 8px;
+  background: var(--ground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 20px rgba(23, 33, 43, 0.18);
 }
 .rv-person { position: relative; min-width: 0; padding: 5px 8px; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--border-soft); border-radius: 8px; }
 .rv-person-reserved { border-style: dashed; border-color: var(--line); }
