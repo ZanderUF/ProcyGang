@@ -355,3 +355,4 @@ export function RunView() {
     </div>
   );
 }
+export { runOnce };

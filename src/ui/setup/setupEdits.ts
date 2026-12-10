@@ -12,7 +12,7 @@ import type {
   Stage,
   StageKind,
 } from '../../engine/types';
-import { markManual, newId } from '../../model';
+import { markManual, newId, sameProcess } from '../../model';
 
 /**
  * Every edit here returns its argument unchanged (the same object) when it
@@ -350,6 +350,37 @@ export function setReworkTarget(s: Scenario, processId: string, stageId: string,
     if (target < 0 || target >= index) return s;
   }
   return patchStage(s, processId, stageId, { reworkTo: targetId });
+}
+
+/**
+ * Replace a process by an edited version of it (same id), as the text editor
+ * does. Deliverables that follow it change kind with it, and dependencies and
+ * milestones that named a stage which is gone fall back to "first stage" /
+ * "finished", exactly as when a stage is removed in the form.
+ */
+export function replaceProcess(s: Scenario, next: ProcessFlow): Scenario {
+  const before = s.processes.find((p) => p.id === next.id);
+  if (!before || sameProcess(before, next)) return s;
+  let out = patchProcess(s, next.id, { name: next.name, stages: next.stages });
+  out = setProcessKind(out, next.id, next.kind);
+  const kept = new Set(next.stages.map((st) => st.id));
+  if (before.stages.some((st) => !kept.has(st.id))) {
+    for (const d of s.project.deliverables) {
+      if (d.processId === next.id) out = clearStageRefs(out, d.id, (id) => kept.has(id));
+    }
+  }
+  for (const stage of next.stages) {
+    const old = before.stages.find((st) => st.id === stage.id);
+    if (!old) continue;
+    const keys = [...new Set([...Object.keys(old), ...Object.keys(stage)])] as (keyof Stage)[];
+    const changed = keys.filter((k) => !sameValue(old[k], stage[k]));
+    out = manual(out, `processes.${next.id}.stages.${stage.id}`, changed);
+  }
+  return out;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 // --- Milestones ------------------------------------------------------------

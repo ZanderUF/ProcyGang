@@ -18,6 +18,15 @@ export { validateScenario, isScenarioLike, distributionIssue } from './validate'
 export type { ValidationIssue } from './validate';
 export { inputSource, markManual } from './sources';
 export {
+  processToText,
+  parseProcessText,
+  scenarioToMermaid,
+  sameProcess,
+  stageKeys,
+  PROCESS_TEMPLATES,
+} from './processText';
+export type { ProcessTextError, ProcessTextResult, ProcessTextOptions, ProcessTemplate } from './processText';
+export {
   MAX_SEED,
   MAX_VARIABILITY,
   MAX_TARGET_DAY,
