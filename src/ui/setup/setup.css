@@ -96,6 +96,7 @@
 .dep-line-body .btn { flex: 0 0 auto; }
 /* Headers of the wide tables wrap, so the columns can be as narrow as their fields. */
 .table-rules th, .table-scorecard th { white-space: normal; vertical-align: bottom; }
+.cell-stack { display: flex; flex-direction: column; gap: 8px; }
 .cell-actions { display: flex; gap: 6px; align-items: center; }
 
 /* Processes */
@@ -117,10 +118,11 @@
 .proc-tab[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .proc-tab[aria-pressed='true'] small { color: var(--border); }
 .stage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.stage-head { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.stage-head { display: flex; gap: 8px; align-items: flex-start; }
 /* The buttons and the number line up with the boxes, under the labels. */
-.stage-head > .btn, .stage-head > .stage-num, .stage-head > .stage-changed { margin-top: 20px; }
-.stage-head > .stage-changed { min-height: 32px; }
+.stage-head > .btn, .stage-head > .stage-num { margin-top: 20px; }
+.stage-head > .inp { flex-shrink: 1; }
+.stage-note-row { display: flex; gap: 12px; align-items: baseline; }
 .stage-num {
   flex: 0 0 32px;
   height: 32px;
@@ -146,8 +148,8 @@
 .ms-summary { display: flex; gap: 10px; align-items: baseline; }
 .ms-summary .dep-line-label { padding-top: 0; }
 .ms-summary .dep-summary { color: var(--ink); }
-.dep-more { padding-bottom: 6px; }
-.dep-line-body .chg-count { flex: 0 0 auto; }
+.dep-more { margin: 4px 0 8px; }
+.dep-line-body .more-btn { flex: 0 0 auto; align-self: flex-start; }
 
 /* Validation panel */
 .setup-side {
@@ -393,7 +395,7 @@
   .pt-props .stage-head .field { flex: 1 1 180px; }
 }
 .pt-props .stage-fields, .pt-props .stage-note, .pt-props .stage-more { padding-left: 0; }
-.pt-props .stage-head > .btn, .pt-props .stage-head > .stage-changed { margin-top: 0; }
+.pt-props .stage-head > .btn { margin-top: 0; }
 
 .pt-templates { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .pt-templates > p { margin: 0; }

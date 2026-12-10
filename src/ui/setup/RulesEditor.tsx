@@ -149,7 +149,7 @@ export function RulesEditor({ scenario, issues }: EditorProps) {
                               : `one person: ${stage.skill ?? 'no skill set'}`}
                         </span>
                       </td>
-                      <td style={{ width: 170, minWidth: 150 }}>
+                      <td style={{ width: 132, minWidth: 124 }}>
                         {checks ? (
                           <Input
                             path={`${sp}.catchProb`}
@@ -164,7 +164,7 @@ export function RulesEditor({ scenario, issues }: EditorProps) {
                       </td>
                       {wide ? (
                         <>
-                          <td style={{ minWidth: 170 }}>
+                          <td style={{ minWidth: 150 }}>
                             {checks ? (
                               <Input
                                 path={`${sp}.reworkTo`}
@@ -176,7 +176,7 @@ export function RulesEditor({ scenario, issues }: EditorProps) {
                               <span className="cell-text muted">–</span>
                             )}
                           </td>
-                          <td style={{ width: 150, minWidth: 130 }}>
+                          <td style={{ width: 118, minWidth: 112 }}>
                             <Input
                               path={`${sp}.wipLimit`}
                               label={`WIP limit of ${stage.name} in ${proc.name}`}

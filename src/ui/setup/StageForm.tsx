@@ -111,9 +111,8 @@ export function StageForm({ scenario, issues, update, proc, stage, onSelectStage
           {index + 1}
         </span>
         <Input path={`${sp}.name`} width={220} required always />
-        <Input path={`${sp}.kind`} width={170} />
+        <Input path={`${sp}.kind`} width={160} />
         <span className="grow" />
-        <ChangedCount paths={all} className="stage-changed" />
         <button
           type="button"
           className="btn btn-small"
@@ -161,7 +160,10 @@ export function StageForm({ scenario, issues, update, proc, stage, onSelectStage
           off and makes those dependencies and milestones use the start or the finish instead.
         </div>
       ) : null}
-      <div className="muted stage-note">{KIND_NOTE[stage.kind]}</div>
+      <div className="stage-note stage-note-row">
+        <span className="muted grow">{KIND_NOTE[stage.kind]}</span>
+        <ChangedCount paths={all} />
+      </div>
       {nothingShown ? (
         <div className="muted stage-note">Every setting of this stage is at its default.</div>
       ) : (

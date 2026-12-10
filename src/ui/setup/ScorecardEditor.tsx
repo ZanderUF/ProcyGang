@@ -26,10 +26,10 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
   const { catalog, onlyChanged } = useInputs();
   const totalWeight = scorecard.objectives.reduce((sum, o) => sum + Math.max(0, o.weight), 0);
   const bases = scorecard.objectives.map((o) => `scorecard.objectives.${o.id}`);
-  // The columns that are advanced inputs: one fold for the whole table.
+  // The advanced inputs of every objective: one fold for the whole table.
   const fold = useFold(bases.flatMap((base) => [`${base}.metric`, `${base}.worst`]));
   const wide = fold.open || onlyChanged;
-  const columns = wide ? 7 : 6;
+  const columns = 5;
   const percentile = catalog.get('scorecard.percentile');
   const shown = (base: string) =>
     !onlyChanged ||
@@ -52,7 +52,7 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
       </div>
       {onlyChanged ? null : (
         <div className="row" style={{ alignItems: 'center' }}>
-          <MoreButton fold={fold} noun="columns" of="the objectives table" />
+          <MoreButton fold={fold} of="the objectives table" />
           <span className="muted">
             {fold.open ? 'The metric and the worst value of every objective are shown.' : 'Metric and worst value of every objective.'}
           </span>
@@ -64,10 +64,10 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
             <tr>
               <th scope="col">Objective</th>
               <th scope="col">Metric</th>
-              <th scope="col">Target (scores 100)</th>
-              {wide ? <th scope="col">Worst (scores 0)</th> : null}
-              <th scope="col">Weight</th>
-              <th scope="col">Share</th>
+              <th scope="col">{wide ? 'Target (scores 100) and worst (scores 0)' : 'Target (scores 100)'}</th>
+              <th scope="col" title="The share is the weight divided by the sum of all weights">
+                Weight and share
+              </th>
               <th scope="col">
                 <span className="sr-only">Actions</span>
               </th>
@@ -81,10 +81,10 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
               const metric = catalog.get(`${base}.metric`);
               return (
                 <tr key={o.id}>
-                  <td style={{ minWidth: 150 }}>
+                  <td style={{ minWidth: 130 }}>
                     <Input path={`${base}.label`} hideLabel required always width="auto" />
                   </td>
-                  <td style={{ minWidth: 180 }}>
+                  <td style={{ minWidth: 150 }}>
                     {wide ? (
                       <Input path={`${base}.metric`} label={`Metric of ${o.label}`} hideLabel hint={unit} width="auto" />
                     ) : (
@@ -94,28 +94,39 @@ export function ScorecardEditor({ scenario, issues, update }: EditorProps) {
                       </span>
                     )}
                   </td>
-                  <td style={{ width: 150, minWidth: 130 }}>
-                    <Input path={`${base}.target`} label={`Target of ${o.label}`} hideLabel hint={null} width="auto" />
-                  </td>
-                  {wide ? (
-                    <td style={{ width: 150, minWidth: 130 }}>
+                  <td style={{ width: 150, minWidth: 124 }}>
+                    <div className="cell-stack">
                       <Input
-                        path={`${base}.worst`}
-                        label={`Worst value of ${o.label}`}
-                        hideLabel
+                        path={`${base}.target`}
+                        label={wide ? 'Target' : `Target of ${o.label}`}
+                        hideLabel={!wide}
                         hint={null}
                         width="auto"
-                        {...(issueAt(issues, `${base}.worst`) ? { error: 'Must be above the target' } : {})}
                       />
-                    </td>
-                  ) : null}
-                  <td style={{ width: 120, minWidth: 110 }}>
-                    <Input path={`${base}.weight`} label={`Weight of ${o.label}`} hideLabel hint={null} width="auto" />
-                  </td>
-                  <td>
-                    <div className="mono" style={{ paddingTop: 7 }}>
-                      {totalWeight > 0 ? `${Math.round((Math.max(0, o.weight) / totalWeight) * 100)}%` : '–'}
+                      {wide ? (
+                        <Input
+                          path={`${base}.worst`}
+                          label="Worst"
+                          hint={null}
+                          width="auto"
+                          {...(issueAt(issues, `${base}.worst`) ? { error: 'Must be above the target' } : {})}
+                        />
+                      ) : null}
                     </div>
+                  </td>
+                  <td style={{ width: 124, minWidth: 112 }}>
+                    <Input
+                      path={`${base}.weight`}
+                      label={`Weight of ${o.label}`}
+                      hideLabel
+                      always
+                      hint={
+                        totalWeight > 0
+                          ? `${Math.round((Math.max(0, o.weight) / totalWeight) * 100)}% of the score`
+                          : 'No share: all weights are 0'
+                      }
+                      width="auto"
+                    />
                   </td>
                   <td>
                     <button

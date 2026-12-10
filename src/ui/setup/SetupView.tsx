@@ -19,10 +19,18 @@ import './setup.css';
 
 const locate = locateIssue;
 
+const RULES_STAGE_FIELDS: readonly string[] = ['catchProb', 'reworkTo', 'wipLimit'];
+
 /** How many inputs of a tab differ from their default, with the switch that hides the others. */
 function TabChanged({ tab, onlyChanged, onOnlyChanged }: { tab: SetupTab; onlyChanged: boolean; onOnlyChanged: (on: boolean) => void }) {
   const { catalog } = useInputs();
-  const count = countChangedWhere(catalog, (def) => def.where.view === 'setup' && def.where.tab === tab);
+  // The Rules tab also edits three inputs of every stage, which the catalog files under Processes.
+  const count = countChangedWhere(
+    catalog,
+    (def) =>
+      def.where.view === 'setup' &&
+      (def.where.tab === tab || (tab === 'rules' && def.group === 'stage' && RULES_STAGE_FIELDS.includes(def.field))),
+  );
   return (
     <div className={tab === 'processes' ? 'tab-changed' : 'tab-changed tab-changed-float'}>
       <ChangedFilter count={count} onlyChanged={onlyChanged} onOnlyChanged={onOnlyChanged} where="on this tab" />
@@ -130,7 +138,9 @@ export function SetupView() {
       </nav>
 
       <section className="setup-main" id="setup-panel" role="tabpanel" aria-labelledby={`setup-tab-${tab}`}>
-        {tab !== 'io' ? <TabChanged tab={tab} onlyChanged={onlyChanged} onOnlyChanged={setOnlyChanged} /> : null}
+        {tab !== 'io' && tab !== 'processes' ? (
+          <TabChanged tab={tab} onlyChanged={onlyChanged} onOnlyChanged={setOnlyChanged} />
+        ) : null}
         {tab === 'project' ? <ProjectEditor {...props} /> : null}
         {tab === 'deliverables' ? <DeliverablesEditor {...props} /> : null}
         {tab === 'processes' ? (
@@ -142,6 +152,7 @@ export function SetupView() {
             onSelectStage={setStageId}
             mode={processMode}
             onMode={setProcessMode}
+            filter={<TabChanged tab="processes" onlyChanged={onlyChanged} onOnlyChanged={setOnlyChanged} />}
             checks={{
               errors: errors.length,
               warnings: warnings.length,

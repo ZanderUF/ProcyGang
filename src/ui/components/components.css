@@ -200,7 +200,7 @@
 
 /* A number box with what it is measured in on its edge. */
 .fx {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   display: flex;
   align-items: stretch;
   height: 32px;
@@ -244,12 +244,17 @@
 .fx-suffix { border-left: 1px solid var(--border); }
 .fx-right .fx-input { text-align: right; }
 .fx-centre .fx-input { text-align: center; padding: 0 4px; }
-.fx-narrow { flex: 0 0 76px; }
+/* A lone number box never grows past what a number needs, however wide its column is. */
+.inp > .fx, .grow > .fx { width: 100%; max-width: 180px; }
+.stepper { max-width: 160px; }
+.inp-row > .fx, .stepper > .fx { flex: 1 1 auto; }
+.inp-row > .fx-narrow { flex: 0 0 76px; }
 
 /* Chance: how far along 0 to 100% it is. */
 .meter {
   flex: 1 1 40px;
   min-width: 28px;
+  max-width: 96px;
   height: 10px;
   border: 1px solid var(--field-border);
   border-radius: 5px;

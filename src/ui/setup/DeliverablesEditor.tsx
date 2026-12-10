@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import type { Dependency, Deliverable, Scenario } from '../../engine/types';
-import { ChangedCount, Input, MoreSettings, ScrollArea, SelectField, Tag, isFilteredOut, useInputs } from '../components';
+import { Input, MoreButton, ScrollArea, SelectField, Tag, isFilteredOut, useFold, useInputs } from '../components';
 import { addDeliverable, patchDeliverable, removeDeliverable } from './setupEdits';
 import { hasErrorUnder, issueAt } from './shared';
 import type { EditorProps } from './shared';
@@ -17,6 +18,30 @@ function describe(scenario: Scenario, d: Deliverable, dep: Dependency): string {
   const what = blocked ? blocked.name : 'Start';
   const until = upStage ? `completes ${upStage.name}` : 'is finished';
   return `${what} waits until ${up?.name ?? '(missing deliverable)'} ${until}`;
+}
+
+/**
+ * The second line of a deliverable: what it waits for, with "More settings"
+ * at its end and the advanced inputs under it when that is open.
+ */
+function FoldedLine({ paths, of, line, children }: { paths: string[]; of: string; line: ReactNode; children: ReactNode }) {
+  const { onlyChanged } = useInputs();
+  const fold = useFold(paths);
+  return (
+    <>
+      <div className="dep-line-body">
+        {line}
+        {onlyChanged ? null : <MoreButton fold={fold} of={of} />}
+      </div>
+      {onlyChanged ? (
+        fold.changed > 0 || fold.problem ? <div className="more-flat dep-more">{children}</div> : null
+      ) : fold.open ? (
+        <div className="more-body dep-more" id={fold.id}>
+          {children}
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
@@ -84,7 +109,11 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                   {/* Its own line under the fields, so the text is never squeezed into a narrow column. */}
                   <tr className="dep-line">
                     <td colSpan={4}>
-                      <div className="dep-line-body">
+                      <FoldedLine
+                        paths={advanced}
+                        of={d.name}
+                        line={
+                          <>
                         <span className="dep-line-label">Waits for</span>
                         <div className="grow">
                           {d.dependsOn.length === 0 ? (
@@ -102,9 +131,9 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                             </div>
                           ) : null}
                         </div>
-                        <ChangedCount paths={all} />
-                      </div>
-                      <MoreSettings paths={advanced} of={d.name} className="dep-more">
+                          </>
+                        }
+                      >
                         <Input path={`${base}.type`} label="Type" width={170} />
                         {hasQuantity ? <Input path={`${base}.buildQuantity`} /> : null}
                         {onlyChanged ? null : (
@@ -192,7 +221,7 @@ export function DeliverablesEditor({ scenario, issues, update }: EditorProps) {
                             No build quantity: no stage of its process has a material cost, so it would change nothing.
                           </span>
                         )}
-                      </MoreSettings>
+                      </FoldedLine>
                     </td>
                   </tr>
                 </Fragment>

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Input, MoreSettings, plural } from '../components';
 import { ProcessDiagram } from './ProcessDiagram';
 import { ProcessTextEditor } from './ProcessTextEditor';
@@ -27,7 +28,10 @@ export function ProcessesEditor({
   mode,
   onMode,
   checks,
+  filter,
 }: EditorProps & {
+  /** The tab's count of changed inputs and its "Only changed" switch, shown on the line of the heading. */
+  filter?: ReactNode;
   selectedId: string | null;
   onSelect: (id: string) => void;
   /** Stage open in the form under the drawing; null = the first stage. */
@@ -58,13 +62,12 @@ export function ProcessesEditor({
             Text
           </button>
         </div>
+        <span className="grow" />
+        {filter}
         {mode === 'text' ? (
-          <>
-            <span className="grow" />
-            <button type="button" className="btn btn-small" aria-expanded={checks.shown} onClick={checks.onToggle}>
-              {checks.shown ? 'Hide checks' : 'Show checks'}: {plural(checks.errors, 'error')}, {plural(checks.warnings, 'warning')}
-            </button>
-          </>
+          <button type="button" className="btn btn-small" aria-expanded={checks.shown} onClick={checks.onToggle}>
+            {checks.shown ? 'Hide checks' : 'Show checks'}: {plural(checks.errors, 'error')}, {plural(checks.warnings, 'warning')}
+          </button>
         ) : null}
       </div>
       {mode === 'form' ? (

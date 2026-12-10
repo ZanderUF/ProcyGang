@@ -222,8 +222,8 @@ const DEFAULT_WIDTH: Partial<Record<InputDef['kind'], number>> = {
   effort: 124,
   money: 140,
   count: 124,
-  factor: 104,
-  spread: 104,
+  factor: 140,
+  spread: 140,
   number: 124,
   choice: 200,
   text: 170,
@@ -248,6 +248,7 @@ export function InputField(props: InputFieldProps) {
   let control: ReactNode;
   /** The checkbox and the distribution carry their own label. */
   let ownLabel = false;
+  const custom = props.children !== undefined;
 
   if (props.children !== undefined) {
     control = props.children;
@@ -445,7 +446,6 @@ export function InputField(props: InputFieldProps) {
     );
   }
 
-  const custom = props.children !== undefined;
   return (
     <div
       className={`field inp inp-${def.kind}`}
@@ -454,6 +454,7 @@ export function InputField(props: InputFieldProps) {
       data-tier={def.tier}
       data-input={def.path}
       data-changed={changed ? 'true' : undefined}
+      {...(custom ? { role: 'group', 'aria-label': label } : {})}
     >
       {!ownLabel ? (
         <div className={hideLabel && !impact ? 'inp-head inp-head-bare' : 'inp-head'}>
