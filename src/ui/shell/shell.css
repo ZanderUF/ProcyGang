@@ -1,0 +1,137 @@
+.app {
+  height: 100%;
+  min-width: 1280px;
+  display: flex;
+  flex-direction: column;
+}
+.app-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* Top bar */
+.topbar {
+  flex: 0 0 56px;
+  height: 56px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: var(--ink);
+  color: #fff;
+  position: relative;
+  z-index: 20;
+}
+.topbar :focus-visible { outline-color: #fff; }
+.wordmark { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
+.topbar-rule { width: 1px; height: 24px; background: #3a4652; }
+.topbar h1 { margin: 0; font-size: 15px; font-weight: 500; min-width: 0; }
+.scenario-name {
+  width: 220px;
+  height: 36px;
+  padding: 0 8px;
+  margin-left: -8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: 500 15px var(--font-sans);
+  text-overflow: ellipsis;
+}
+.scenario-name:hover { border-color: #3a4652; }
+.scenario-name:focus { border-color: #fff; background: var(--ink-soft); }
+.topbar-spacer { flex: 1; }
+
+.views { display: flex; gap: 4px; }
+.view-tab {
+  height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #fff;
+  font: 500 13px var(--font-sans);
+}
+.view-tab:hover { border-bottom-color: #6b7680; }
+.view-tab[aria-current='page'] { border-bottom-color: #fff; font-weight: 600; }
+.view-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--alert);
+  font: 600 11px/18px var(--font-mono);
+  text-align: center;
+}
+
+.bar-btn {
+  height: 36px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid #3a4652;
+  border-radius: 8px;
+  color: #fff;
+  font: 500 13px var(--font-sans);
+  white-space: nowrap;
+}
+.bar-btn:hover:not(:disabled) { border-color: #fff; }
+.bar-btn:disabled { color: #6b7680; cursor: not-allowed; }
+.bar-tag { background: var(--ink-soft); border-color: var(--ink-soft); font-size: 12px; height: 28px; border-radius: 6px; padding: 0 10px; }
+
+/* Variant menu */
+.variant-wrap { position: relative; }
+.variant-menu {
+  position: absolute;
+  top: 40px;
+  left: 0;
+  width: 420px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(23, 33, 43, 0.18);
+}
+.variant-menu :focus-visible { outline-color: var(--select); }
+.variant-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.variant-row { display: flex; align-items: center; gap: 4px; }
+.variant-pick {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  background: var(--panel);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  font: 400 13px/18px var(--font-sans);
+}
+.variant-pick:hover { background: var(--ground); }
+.variant-pick[aria-current='true'] { border-color: var(--ink); font-weight: 600; }
+.variant-pick small { font-size: 11px; line-height: 14px; font-weight: 400; color: var(--muted); font-family: var(--font-mono); }
+.variant-foot { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border-soft); }
+.variant-confirm { font-size: 12px; line-height: 16px; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--alert); border-radius: 8px; }
+.variant-confirm div { display: flex; gap: 8px; }
+
+/* Flow view: run view on the left, results in a 400px panel on the right */
+.flow-layout { flex: 1; min-height: 0; display: flex; }
+.flow-main { flex: 1; min-width: 0; overflow: auto; }
+.flow-side {
+  flex: 0 0 400px;
+  width: 400px;
+  overflow: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border-soft);
+}

@@ -1,0 +1,72 @@
+import { NumberField, TextField } from '../components';
+import { useAppStore } from '../store';
+import { patchProject } from './setupEdits';
+import { weekOf } from './shared';
+import type { EditorProps } from './shared';
+
+export function ProjectEditor({ scenario, update }: EditorProps) {
+  const renameScenario = useAppStore((s) => s.renameScenario);
+  const { project } = scenario;
+  const hw = project.deliverables.filter((d) => d.kind === 'hardware').length;
+  return (
+    <>
+      <h2>Project</h2>
+      <p className="setup-lead">
+        What is being built and by when. Time is in working days, five per week; day 0 is the project start.
+      </p>
+      <div className="card">
+        <div className="form-grid">
+          <TextField
+            label="Scenario name"
+            required
+            value={scenario.name}
+            hint="Names this variant in menus and comparisons"
+            onCommit={(name) => renameScenario(scenario.id, name)}
+          />
+          <TextField
+            label="Project name"
+            required
+            value={project.name}
+            hint="Used for the team and project group names in presets"
+            onCommit={(name) => update((s) => patchProject(s, { name }))}
+          />
+          <NumberField
+            label="Target finish"
+            unit="working days"
+            min={1}
+            step={5}
+            value={project.targetDay}
+            hint={`Day ${project.targetDay} is in week ${weekOf(project.targetDay)}`}
+            onCommit={(targetDay) => update((s) => patchProject(s, { targetDay }))}
+          />
+          <NumberField
+            label="Budget"
+            unit="cost units"
+            min={0}
+            step={5000}
+            value={project.budget}
+            hint="Labor plus material"
+            onCommit={(budget) => update((s) => patchProject(s, { budget }))}
+          />
+          <NumberField
+            label="Random seed"
+            min={0}
+            step={1}
+            value={scenario.seed}
+            hint="Same scenario and seed give the same run; batches count up from it"
+            onCommit={(seed) => update((s) => ({ ...s, seed: Math.round(seed) }))}
+          />
+        </div>
+      </div>
+      <div className="card">
+        <h3 className="section-title">In this scenario</h3>
+        <div className="muted">
+          {project.deliverables.length} deliverables ({hw} hardware, {project.deliverables.length - hw} digital) ·{' '}
+          {scenario.processes.length} processes · {project.milestones.length} milestones ·{' '}
+          {scenario.org.people.length} people in {scenario.org.groups.filter((g) => g.parentId !== null).length} groups
+          {scenario.basedOn ? ' · copied from another variant' : ''}
+        </div>
+      </div>
+    </>
+  );
+}
