@@ -50,10 +50,13 @@
 .topbar :focus-visible { outline-color: var(--bar-ink); }
 .wordmark { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
 .topbar-rule { width: 1px; height: 24px; background: var(--bar-line); }
-.topbar h1 { margin: 0; font-size: 15px; font-weight: 500; min-width: 0; }
-/* Project on top, the variant of it being edited underneath. */
-.topbar-names { display: flex; flex-direction: column; justify-content: center; flex: 0 1 280px; }
+/* Project on top (with whether it is saved to a file), the variant of it being edited underneath. */
+.topbar-names { display: flex; flex-direction: column; justify-content: center; flex: 0 1 300px; min-width: 0; }
+.project-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .project-name {
+  margin: 0;
+  flex: 0 1 auto;
+  min-width: 0;
   font: 400 11px/14px var(--font-sans);
   color: var(--bar-sub);
   white-space: nowrap;

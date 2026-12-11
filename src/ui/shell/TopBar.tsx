@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { validateScenario } from '../../model';
 import { plural } from '../components';
 import { isStale, useResultsStore } from '../results/resultsStore';
+import { FileStateBadge, ProjectMenu } from '../saves/ProjectUi';
 import { useActiveScenario, useAppStore, useCanRedo, useCanUndo } from '../store';
 import { usePrefs } from './prefs';
 import type { ThemeChoice } from './prefs';
@@ -104,10 +105,13 @@ export function TopBar() {
     <header className="topbar">
       <span className="wordmark">ProcyGang</span>
       <span className="topbar-rule" aria-hidden="true" />
-      <h1 className="topbar-names">
-        <span className="project-name" title={`Project: ${scenario.project.name}`}>
-          {scenario.project.name}
-        </span>
+      <div className="topbar-names">
+        <div className="project-line">
+          <h1 className="project-name" title={`Project: ${scenario.project.name}`}>
+            {scenario.project.name}
+          </h1>
+          <FileStateBadge />
+        </div>
         <input
           className="scenario-name"
           type="text"
@@ -121,7 +125,8 @@ export function TopBar() {
             else if (e.key === 'Escape') setDraft(null);
           }}
         />
-      </h1>
+      </div>
+      <ProjectMenu />
       <span className="topbar-spacer" />
       <div className="batch" role="group" aria-label="Batch">
         <span className="batch-status" role="status" aria-live="polite">

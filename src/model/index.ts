@@ -2,6 +2,22 @@ import type { Scenario } from '../engine/types';
 import { newId } from './ids';
 
 export { newId, slug } from './ids';
+export {
+  PROJECT_FILE_EXTENSION,
+  PROJECT_FILE_FORMAT,
+  PROJECT_FILE_VERSION,
+  RESULTS_SCHEMA_VERSION,
+  SCENARIO_SCHEMA_VERSION,
+  buildProjectFile,
+  migrate,
+  parseProjectFile,
+  projectFileName,
+  projectName,
+  referencedIds,
+  remapProjectIds,
+  serializeProjectFile,
+} from './projectFile';
+export type { ParsedProjectFile, Project, ProjectFile, ProjectResults } from './projectFile';
 export { sampleScenario } from './sample';
 export {
   applyOrgPreset,

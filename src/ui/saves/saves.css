@@ -1,0 +1,198 @@
+/* Project menu, the "saved to a file" indicator, save points and the file dialogs. Tokens come from ../theme.css. */
+
+/* Beside the project name in the top bar: quiet, one line. */
+.file-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 400 11px/14px var(--font-sans);
+  color: var(--bar-muted);
+  white-space: nowrap;
+}
+.file-state-dot { width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--bar-muted); }
+.file-state[data-state='clean'] .file-state-dot { background: var(--bar-muted); }
+.file-state[data-state='changed'] { color: var(--bar-sub); }
+.file-state[data-state='changed'] .file-state-dot { background: var(--bar-ink); border-color: var(--bar-ink); }
+
+/* The menu under the Project button */
+.proj-menu-wrap { position: relative; flex: none; }
+.proj-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 300px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px var(--shadow-strong);
+}
+.proj-menu-item {
+  min-height: 34px;
+  padding: 0 10px 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--ink);
+  font: 400 13px var(--font-sans);
+  text-align: left;
+  white-space: nowrap;
+}
+.proj-menu-item.is-group { margin-top: 13px; position: relative; }
+.proj-menu-item.is-group::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -7px;
+  height: 1px;
+  background: var(--border-soft);
+}
+.proj-menu-item:hover, .proj-menu-item:focus { background: var(--track); }
+.topbar .proj-menu-item:focus-visible { outline-color: var(--select); outline-offset: -2px; }
+.proj-menu-check { flex: none; width: 16px; font-weight: 600; text-align: center; }
+.proj-menu-label { flex: 1; }
+.proj-menu-hint { flex: none; margin-left: 16px; font-size: 11px; color: var(--muted); }
+
+/* Dialogs */
+.pj-dialog {
+  width: min(600px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 40px var(--shadow-strong);
+  overflow: hidden;
+}
+.pj-dialog::backdrop { background: var(--shadow-strong); }
+.pj-dialog.pj-narrow { width: min(480px, calc(100vw - 48px)); }
+.pj-dialog.sp-dialog { width: min(860px, calc(100vw - 48px)); }
+.pj-dialog-body { display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 50px); padding: 20px 24px 20px; }
+.pj-dialog-body > * { flex-shrink: 0; }
+.pj-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.pj-title { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+.pj-text { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+.pj-line { margin: 0; }
+.pj-break { overflow-wrap: anywhere; }
+.pj-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pj-facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; line-height: 18px; }
+.pj-facts dt { color: var(--muted); }
+.pj-facts dd { margin: 0; min-width: 0; font-weight: 500; }
+/* The part of a dialog that scrolls when the window is low. */
+.pj-dialog-body > .pj-scroll { flex: 0 1 auto; min-height: 72px; overflow: auto; border: 1px solid var(--border-soft); border-radius: 6px; }
+.pj-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 18px; }
+.pj-table th, .pj-table td { padding: 6px 12px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.pj-table thead th { font-size: 12px; font-weight: 600; color: var(--muted); background: var(--ground); border-bottom: 1px solid var(--border-soft); }
+.pj-table tbody th { font-weight: 500; }
+.pj-table tbody tr + tr > * { border-top: 1px solid var(--border-soft); }
+.pj-table .pj-num { text-align: right; white-space: nowrap; }
+.pj-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--select-tint);
+  color: var(--select-text);
+  font: 500 11px/18px var(--font-sans);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.pj-presence { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--ground); font-size: 13px; line-height: 18px; }
+.pj-presence.is-present { background: var(--select-tint); color: var(--ink); }
+.pj-confirm { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--alert); border-radius: 8px; font-size: 13px; line-height: 18px; }
+.pj-problems { margin: 0; padding: 10px 12px 10px 30px; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--alert); border-radius: 8px; font-size: 13px; line-height: 18px; }
+
+/* Save points */
+.sp-new { display: flex; align-items: flex-end; gap: 8px; }
+.sp-new .input { width: 100%; }
+.sp-new .btn { height: 36px; }
+.sp-status { margin: 0; min-height: 18px; font-size: 13px; line-height: 18px; font-weight: 500; }
+.pj-dialog-body > .sp-lists { border: 0; border-radius: 0; display: flex; flex-direction: column; gap: 8px; min-height: 120px; padding-right: 4px; }
+.sp-lists > * { flex-shrink: 0; }
+.sp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border-soft); border-radius: 8px; }
+.sp-row { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 8px 12px; }
+.sp-row + .sp-row { border-top: 1px solid var(--border-soft); }
+.sp-main { display: flex; align-items: center; gap: 12px; }
+.sp-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sp-name { font-size: 13px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.sp-row[data-kind='auto'] .sp-name { font-weight: 500; }
+.sp-meta { font-size: 12px; line-height: 16px; color: var(--muted); }
+.sp-actions { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.sp-actions .btn-small { height: 30px; padding: 0 8px; }
+.sp-rename { height: 30px; width: 100%; }
+.sp-changes { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: 6px; background: var(--ground); font-size: 13px; line-height: 18px; }
+.sp-change { display: flex; flex-direction: column; gap: 4px; }
+.sp-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.sp-change-head .pj-tag { margin-left: 0; }
+.sp-change-table { background: var(--panel); border: 1px solid var(--border-soft); border-radius: 6px; table-layout: fixed; }
+.sp-entity { display: block; font-weight: 400; }
+.sp-storage { padding-top: 2px; }
+
+/* A file dragged over the window */
+.pj-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  padding: 16px;
+  display: flex;
+  background: var(--shadow-strong);
+  pointer-events: none;
+}
+.pj-drop-frame {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px dashed var(--bar-ink);
+  border-radius: 16px;
+}
+.pj-drop-card {
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid var(--select);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 40px var(--shadow-strong);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+.pj-drop-card b { font-size: 20px; line-height: 28px; font-weight: 600; }
+.pj-drop-card span { color: var(--muted); }
+
+/* What just happened */
+.pj-notice-area { position: fixed; left: 50%; bottom: 20px; z-index: 50; transform: translateX(-50%); max-width: min(720px, calc(100vw - 48px)); }
+.pj-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 8px 28px var(--shadow-strong);
+  font-size: 13px;
+  line-height: 18px;
+}
+.pj-notice.is-error { border: 2px solid var(--alert); }
+.pj-notice-text { flex: 1; min-width: 0; }
+.pj-notice .btn { flex: none; }
+.pj-notice-close { width: 32px; padding: 0; }
+
+/* Sidebar and Setup pointers to the Project menu */
+.scen-actions .side-pointer { flex-basis: 100%; padding: 2px 0 0; }

@@ -71,6 +71,27 @@ export function ImportExport({ scenario }: Pick<EditorProps, 'scenario'>) {
         A scenario is plain JSON. Keep scenario content abstract (roles, effort, generic names): this tool is not meant
         to hold export-controlled or customer-proprietary data.
       </p>
+      <div className="card io-pointer">
+        <h3 className="section-title">Saving or opening a whole project?</h3>
+        <div className="muted">
+          This page handles one variant at a time. To save every variant of a project to one file (with scores), to
+          open such a file, or to keep save points to go back to, use the Project menu in the top bar: Save project
+          to file, Open project file, Save points.
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => {
+              const button = document.getElementById('project-menu-button');
+              button?.focus();
+              if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
+            }}
+          >
+            Show the Project menu
+          </button>
+        </div>
+      </div>
       <div className="card">
         <label className="section-title" htmlFor={exportId}>
           Export “{scenario.name}”

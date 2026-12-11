@@ -4,6 +4,8 @@ import type { Scenario } from '../../engine/types';
 import { validateScenario } from '../../model';
 import { plural, structureLabel } from '../components';
 import { isStale, useResultsStore } from '../results/resultsStore';
+import { deleteVariant } from '../saves/actions';
+import { useProjectUi } from '../saves/uiStore';
 import { scenarioFamilies, useActiveScenario, useAppStore } from '../store';
 import type { View } from '../store';
 
@@ -167,14 +169,13 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const setActive = useAppStore((s) => s.setActive);
   const duplicateScenario = useAppStore((s) => s.duplicateScenario);
   const newScenario = useAppStore((s) => s.newScenario);
-  const deleteScenario = useAppStore((s) => s.deleteScenario);
-  const resetToSample = useAppStore((s) => s.resetToSample);
+  const openDialog = useProjectUi((s) => s.openDialog);
   const entries = useResultsStore((s) => s.entries);
 
   /** Variant whose actions are open. */
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: 'delete'; id: string } | { kind: 'reset' } | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'delete'; id: string } | null>(null);
   const [more, setMore] = useState(false);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLDivElement>(null);
@@ -247,7 +248,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
       : { text: String(got.score), title: `Score ${got.score} of 100 from the last batch`, spoken: `score ${got.score}` };
   };
 
-  const toDelete = confirm?.kind === 'delete' ? scenarios.find((s) => s.id === confirm.id) : undefined;
+  const toDelete = confirm ? scenarios.find((s) => s.id === confirm.id) : undefined;
   const toggleTitle = collapsed ? 'Show the sidebar (Ctrl+B)' : 'Collapse the sidebar to icons (Ctrl+B)';
 
   return (
@@ -316,37 +317,25 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             <button
               type="button"
               className="btn btn-small"
+              title="Save points of your projects are made first"
               onClick={() => {
-                setConfirm({ kind: 'reset' });
                 setMore(false);
+                openDialog({ kind: 'reset' });
               }}
             >
               Reset to sample…
             </button>
-          </div>
-        ) : null}
-
-        {confirm?.kind === 'reset' && !collapsed ? (
-          <div className="scen-confirm" role="alertdialog" aria-label="Confirm reset">
-            <span>
-              Replace all {scenarios.length} scenarios with the two sample variants? Everything you have edited is
-              lost. Export first if you want to keep it.
-            </span>
-            <div>
-              <button
-                type="button"
-                className="btn btn-small btn-danger"
-                onClick={() => {
-                  resetToSample();
-                  setConfirm(null);
-                }}
-              >
-                Reset to sample
-              </button>
-              <button type="button" className="btn btn-small" onClick={() => setConfirm(null)}>
-                Keep my scenarios
-              </button>
-            </div>
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => {
+                setMore(false);
+                openDialog({ kind: 'savePoints', naming: false });
+              }}
+            >
+              Save points…
+            </button>
+            <p className="side-note side-pointer">Saving to a file and opening one: Project, in the top bar.</p>
           </div>
         ) : null}
 
@@ -470,14 +459,17 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                           ) : null}
                           {toDelete?.id === s.id ? (
                             <div className="scen-confirm" role="alertdialog" aria-label="Confirm delete">
-                              <span>Delete “{s.name}”? Its edit history goes with it and this cannot be undone.</span>
+                              <span>
+                                Delete “{s.name}”? Its edit history goes with it. A save point of the project is made
+                                first, so it can be brought back from Save points.
+                              </span>
                               <div>
                                 <button
                                   type="button"
                                   className="btn btn-small btn-danger"
                                   onClick={() => {
-                                    deleteScenario(s.id);
                                     setConfirm(null);
+                                    deleteVariant(s.id);
                                   }}
                                 >
                                   Delete variant

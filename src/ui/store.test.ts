@@ -280,3 +280,48 @@ describe('persistence', () => {
     expect(fallback.getState().scenarios.map((s) => s.name)).toEqual(['Matrix', 'Product team']);
   });
 });
+
+describe('replaceScenarios', () => {
+  const extra = (id: string, name: string) => ({ ...sampleScenario(), id, name });
+
+  it('swaps scenarios in place, makes the asked one active and drops their history', () => {
+    const [matrix, product] = st().scenarios;
+    st().updateScenario(matrix!.id, (s) => ({ ...s, seed: 3 }));
+    st().newScenario('Other');
+    const other = st().scenarios[2]!;
+    st().replaceScenarios({ remove: [matrix!.id, product!.id], add: [extra('a', 'A'), extra('b', 'B')], activeId: 'b' });
+    expect(st().scenarios.map((s) => s.id)).toEqual(['a', 'b', other.id]);
+    expect(st().activeId).toBe('b');
+    expect(st().history[matrix!.id]).toBeUndefined();
+  });
+
+  it('appends when nothing is removed and keeps the active scenario unless told otherwise', () => {
+    const activeId = st().activeId;
+    st().replaceScenarios({ remove: [], add: [extra('a', 'A')] });
+    expect(st().scenarios.map((s) => s.name)).toEqual(['Matrix', 'Product team', 'A']);
+    expect(st().activeId).toBe(activeId);
+    st().replaceScenarios({ remove: [], add: [extra('b', 'B')], activeId: 'unknown' });
+    expect(st().activeId).toBe(activeId);
+  });
+
+  it('moves on to an added scenario when the active one is removed', () => {
+    const [matrix, product] = st().scenarios;
+    st().setActive(product!.id);
+    st().replaceScenarios({ remove: [product!.id], add: [extra('a', 'A')] });
+    expect(st().scenarios.map((s) => s.id)).toEqual([matrix!.id, 'a']);
+    expect(st().activeId).toBe('a');
+    st().replaceScenarios({ remove: ['a'], add: [] });
+    expect(st().activeId).toBe(matrix!.id);
+  });
+
+  it('never overwrites a scenario that stays, never empties the list, and can restore the same ids', () => {
+    const [matrix, product] = st().scenarios;
+    st().replaceScenarios({ remove: [], add: [{ ...matrix!, name: 'Impostor' }] });
+    expect(st().scenarios).toEqual([matrix, product]);
+    st().replaceScenarios({ remove: [matrix!.id, product!.id], add: [] });
+    expect(st().scenarios).toEqual([matrix, product]);
+    const earlier = { ...matrix!, seed: 42 };
+    st().replaceScenarios({ remove: [matrix!.id], add: [earlier] });
+    expect(st().scenarios).toEqual([earlier, product]);
+  });
+});

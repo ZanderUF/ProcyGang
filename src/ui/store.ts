@@ -129,6 +129,17 @@ export interface AppState {
   deleteScenario: (id: string) => void;
   applyPreset: (id: string, preset: PresetName) => void;
   resetToSample: () => void;
+  /**
+   * Take scenarios out and put others in, in one step: how a project is
+   * opened from a file, replaced or restored from a save point. The new ones
+   * go where the first removed one was (at the end when nothing is removed).
+   * Scenarios in `add` whose id is still in the list afterwards are skipped,
+   * and nothing happens when the list would end up empty. The edit history of
+   * everything removed or added is dropped. `activeId` is made active when it
+   * is in the list afterwards; otherwise the active scenario stays if it
+   * still exists, or the first added one takes over.
+   */
+  replaceScenarios: (plan: { remove: readonly string[]; add: readonly Scenario[]; activeId?: string }) => void;
   /** Add a scenario from JSON text and make it active. */
   importScenario: (json: string) => ImportResult;
   exportScenario: (id: string) => string;
@@ -574,6 +585,37 @@ export const useAppStore = create<AppState>((set, get) => {
     resetToSample: () => {
       lastEdit = null;
       set({ ...freshState(), view: get().view });
+    },
+
+    replaceScenarios: ({ remove, add, activeId }) => {
+      const state = get();
+      const gone = new Set(remove);
+      const firstRemoved = state.scenarios.findIndex((s) => gone.has(s.id));
+      const kept = state.scenarios.filter((s) => !gone.has(s.id));
+      const keptIds = new Set(kept.map((s) => s.id));
+      const added: Scenario[] = [];
+      for (const s of add) {
+        if (keptIds.has(s.id)) continue;
+        keptIds.add(s.id);
+        added.push(s);
+      }
+      if (kept.length + added.length === 0) return;
+      if (added.length === 0 && firstRemoved < 0) return;
+      const at = firstRemoved < 0 ? kept.length : state.scenarios.slice(0, firstRemoved).filter((s) => !gone.has(s.id)).length;
+      const scenarios = [...kept.slice(0, at), ...added, ...kept.slice(at)];
+      const history = { ...state.history };
+      for (const id of gone) delete history[id];
+      for (const s of added) delete history[s.id];
+      const has = (id: string | undefined): id is string => id !== undefined && scenarios.some((s) => s.id === id);
+      const fallback = added[0] ?? scenarios[Math.min(at, scenarios.length - 1)];
+      lastEdit = null;
+      set({
+        scenarios,
+        history,
+        activeId: has(activeId) ? activeId : has(state.activeId) ? state.activeId : (fallback?.id ?? state.activeId),
+        lastImport: null,
+        ...NO_SELECTION,
+      });
     },
 
     importScenario: (json) => {

@@ -5,6 +5,7 @@
  * shows its score, distributions and comparison, but cannot open single runs
  * or be re-scored; `BatchEntry.restored` marks it.
  */
+import { nonFiniteReplacer as replacer, nonFiniteReviver as reviver } from '../../model/jsonNumbers';
 import type { BatchEntry } from './resultsStore';
 
 export const RESULTS_STORAGE_KEY = 'procygang.results.v1';
@@ -14,30 +15,12 @@ interface Saved {
   entries: Record<string, BatchEntry>;
 }
 
-/** JSON has no Infinity or NaN (a milestone never reached is Infinity), so they are written as tagged strings. */
-const NON_FINITE: Record<string, number> = { '∞': Infinity, '-∞': -Infinity, nan: NaN };
-
-function replacer(_key: string, value: unknown): unknown {
-  if (typeof value === 'number' && !Number.isFinite(value)) {
-    return { $n: Number.isNaN(value) ? 'nan' : value > 0 ? '∞' : '-∞' };
-  }
-  return value;
-}
-
-function reviver(_key: string, value: unknown): unknown {
-  if (typeof value === 'object' && value !== null && '$n' in value) {
-    const tag = (value as { $n: unknown }).$n;
-    if (typeof tag === 'string' && tag in NON_FINITE) return NON_FINITE[tag];
-  }
-  return value;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Enough of a shape check that the panel can render the entry without throwing. */
-function isEntryLike(value: unknown): value is BatchEntry {
+export function isEntryLike(value: unknown): value is BatchEntry {
   if (!isRecord(value)) return false;
   const { result, stats, profile } = value;
   if (typeof value['scenarioId'] !== 'string') return false;
@@ -57,13 +40,34 @@ function isEntryLike(value: unknown): value is BatchEntry {
   return typeof profile['handoffs'] === 'number' && typeof profile['peakLoad'] === 'number';
 }
 
+/** An entry without its individual runs: what is kept in storage, save points and project files. */
+export function slimEntry(entry: BatchEntry): BatchEntry {
+  return { ...entry, restored: true, result: { ...entry.result, summaries: [] } };
+}
+
+/**
+ * An entry read back from outside (storage, a save point, a project file) for
+ * scenario `id`, or null when it is not one. It has no runs, so it is marked
+ * as restored.
+ */
+export function reviveEntry(value: unknown, id: string): BatchEntry | null {
+  if (!isEntryLike(value)) return null;
+  return {
+    ...value,
+    scenarioId: id,
+    restored: true,
+    usedWorker: value.usedWorker !== false,
+    result: { ...value.result, summaries: [] },
+  };
+}
+
 /** The entries as text, without their individual runs. */
 export function encodeEntries(entries: Record<string, BatchEntry>): string {
   const slim: Record<string, BatchEntry> = {};
   for (const id of Object.keys(entries)) {
     const entry = entries[id];
     if (!entry) continue;
-    slim[id] = { ...entry, restored: true, result: { ...entry.result, summaries: [] } };
+    slim[id] = slimEntry(entry);
   }
   const saved: Saved = { version: 1, entries: slim };
   return JSON.stringify(saved, replacer);

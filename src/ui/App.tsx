@@ -3,6 +3,7 @@ import { ScheduleView } from './schedule/ScheduleView';
 import { OrgView } from './org/OrgView';
 import { ResultsPanel } from './results/ResultsPanel';
 import { RunView } from './run/RunView';
+import { ProjectHost } from './saves/ProjectUi';
 import { ImpactProvider } from './sensitivity/ImpactProvider';
 import { SetupView } from './setup/SetupView';
 import { Sidebar } from './shell/Sidebar';
@@ -66,6 +67,7 @@ export function App() {
         </ImpactProvider>
       </main>
       </div>
+      <ProjectHost />
     </div>
   );
 }

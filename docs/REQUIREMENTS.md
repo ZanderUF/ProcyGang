@@ -1,4 +1,4 @@
-# ProcyGang — Base Requirements (Draft 0.6)
+# ProcyGang — Base Requirements (Draft 0.7)
 
 Status: draft for discussion. Items marked **[ASSUMPTION]** are guesses made to
 keep the draft moving; the open questions in section 9 list the ones that most
@@ -128,6 +128,11 @@ Priority: **M** = must have for the first usable release, **S** = should,
 | FR-A16 | Each kind of input has its own field: chance, share, duration, effort, money, count, factor, distribution, choice. Units and limits are part of the field. | M |
 | FR-A17 | A process can also be edited as text, one stage per line, and exported as a Mermaid flowchart. | S |
 | FR-A18 | From any list that names an input (validation problems, sensitivity ranking, setup differences), one action opens that input in its editor with the right stage, person, or row selected. | S |
+| FR-A19 | Save a project (every variant of one scenario family, which variant is open and, optionally, each variant's last batch summary and input ranking) to one JSON file, and open such a file. The file states its format and version: a file of a newer version is refused with a plain message, an older one is migrated. Results carry the fingerprints of the variant they were made for, so out-of-date results are marked after opening. A single-scenario export (FR-A9) opens as a project of one variant. | S |
+| FR-A20 | Opening a project file never overwrites silently. The contents are shown first (project name, date saved, variants with structure and score, whether the same project is already open). The user then opens it as a new project, with ids changed so nothing is replaced and the links between variants kept, or replaces the project that is open, which first makes an automatic save point. A file that cannot be read gets the reasons in plain words and changes nothing. | S |
+| FR-A21 | Show, per project, whether it has changed since it was last saved to or opened from a file. Work in progress is also saved in the browser as it is edited, so no warning is needed on leaving the page. | S |
+| FR-A22 | Save points: named, dated copies of a whole project kept in the browser. From the list, newest first: restore one, open it as a copy, rename it, delete it (after confirmation), and see which settings changed since, variant by variant. Restoring first makes an automatic save point, so it can be undone. | S |
+| FR-A23 | Automatic save points are made before a restore, before a project is replaced from a file, before a reset to the sample and before a variant is deleted. The newest 10 automatic ones per project are kept; named ones are removed only by the user. Storage used is shown, and a full storage is reported without losing the save point for the session. | S |
 
 ### 5.1a Organization structure effects
 
